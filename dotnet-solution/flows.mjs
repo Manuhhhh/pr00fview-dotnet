@@ -1,6 +1,6 @@
 // What each button does, as steps that `step(program, args, options)` runs one after another. A
 // step gives what it printed and throws when it fails. Paths are relative to the workspace.
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { join, posix, resolve } from 'node:path'
 import { packageHealth, json } from './output.mjs'
 
@@ -105,7 +105,8 @@ export function flows({ root, step, tools, say }) {
       }
       await build({ ...target, path: project.path }, configuration)
       if (!project.web) return step(await builtBy(target, project, configuration), [])
-      const folder = resolve(root, posix.dirname(project.path))
+      // IIS finds nothing below a short name, such as `C:\Users\SOMEON~1`.
+      const folder = realpathSync.native(resolve(root, posix.dirname(project.path)))
       return step(await need('iis'), [`/path:${folder}`, `/port:${project.port || '8080'}`, '/systray:false'])
     },
 
