@@ -3,6 +3,8 @@ import { spawn, spawnSync } from 'node:child_process'
 
 const windows = process.platform === 'win32'
 const KEPT = 400_000
+/** How long the last of the output may take to come after a program ends, in milliseconds. */
+const GRACE = 1_000
 
 const ENV = {
   ...process.env,
@@ -43,7 +45,14 @@ export function start(program, args, { cwd, input = '', print = () => {} }) {
   if (input || program === 'dotnet') child.stdin.end()
   const ended = new Promise((resolve) => {
     child.on('error', (error) => resolve({ code: 1, text: `${text}${error.message}\n`, missing: error.code === 'ENOENT' }))
-    child.on('close', (code) => resolve({ code: code ?? 1, text }))
+    const done = (code) => {
+      resolve({ code: code ?? 1, text })
+      child.stdout.destroy()
+      child.stderr.destroy()
+    }
+    child.on('close', done)
+    // What it leaves behind, such as the server of the compiler, may keep its output open.
+    child.on('exit', (code) => setTimeout(done, GRACE, code))
   })
   return { child, ended }
 }

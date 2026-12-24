@@ -65,8 +65,10 @@ const byPath = (path) => state.projects.find((one) => one.path === path)
 const selected = () => byPath(state.selected)
 const isSolution = () => /\.slnx?$/i.test(state.open)
 
-function render(place, view) {
-  revision[place] += 1
+/** Draws a place. `same` is for what changes nothing that an event could refer to: a press on
+ * its way when the output grows still counts. */
+function render(place, view, same = false) {
+  if (!same) revision[place] += 1
   send({ type: 'render', place, revision: revision[place], ...view })
 }
 
@@ -215,7 +217,7 @@ const TABS = {
   new: () => tr('Proyecto nuevo', 'New project'),
 }
 
-function main() {
+function main(same = false) {
   if (!state.tab) return
   const views = { output, errors, packages, health, references, secrets, publish, new: create }
   const tabs = Object.entries(TABS).map(([id, label]) => ({
@@ -226,7 +228,7 @@ function main() {
   }))
   const about = ['packages', 'references', 'secrets', 'publish'].includes(state.tab)
   const name = about && selected() ? `${selected().name}: ` : ''
-  render('main', { title: `${name}${TABS[state.tab]()}`, blocks: [{ kind: 'row', blocks: tabs }, ...views[state.tab]()] })
+  render('main', { title: `${name}${TABS[state.tab]()}`, blocks: [{ kind: 'row', blocks: tabs }, ...views[state.tab]()] }, same)
 }
 
 /** The blocks of a tab about one project, or what is missing to show it. */
@@ -475,7 +477,7 @@ function drawOutput() {
   if (state.tab !== 'output') return
   waiting ??= setTimeout(() => {
     waiting = null
-    if (state.tab === 'output') main()
+    if (state.tab === 'output') main(true)
   }, 200)
 }
 

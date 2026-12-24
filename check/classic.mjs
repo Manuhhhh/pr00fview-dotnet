@@ -11,6 +11,7 @@ import { Panel } from './driver.mjs'
 const root = join(mkdtempSync(join(tmpdir(), 'pr00fview-classic-')), 'old code')
 cpSync(fileURLToPath(new URL('classic', import.meta.url)), root, { recursive: true })
 const panel = new Panel(root)
+const ask = () => fetch('http://localhost:8099/Hello.ashx', { signal: AbortSignal.timeout(10_000) })
 async function ok(what, holds) {
   if (!holds) {
     await panel.show('output')
@@ -41,13 +42,13 @@ try {
   let said = ''
   for (let tries = 0; tries < 60 && !said.startsWith('hello'); tries += 1) {
     await new Promise((done) => setTimeout(done, 1000))
-    said = await fetch('http://localhost:8099/Hello.ashx').then((answer) => answer.text(), () => '')
+    said = await ask().then((answer) => answer.text(), () => '')
   }
   await ok('IIS Express serves it', said === 'hello from ASP.NET 4')
   panel.event('side', 'stop', 'press')
   await panel.until('stop', () => /: stopped"/.test(panel.words('side')), 20_000)
   await new Promise((done) => setTimeout(done, 500))
-  await ok('and stops', (await fetch('http://localhost:8099/Hello.ashx').then(() => 'up', () => 'down')) === 'down')
+  await ok('and stops', (await ask().then(() => 'up', () => 'down')) === 'down')
   await ok('it ends well', (await panel.close()) === 0)
 } catch (error) {
   console.error(error.message)
