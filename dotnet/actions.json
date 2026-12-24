@@ -1,0 +1,9 @@
+{
+  "actions": [
+    {"kind": "run", "label": "Run", "command": "dotnet run", "suffixes": [".fs", ".vb", ".fsproj", ".vbproj"]},
+    {"kind": "run", "label": "Watch", "command": "dotnet watch", "suffixes": [".fs", ".vb", ".fsproj", ".vbproj"]},
+    {"kind": "run", "label": "This script", "command": "dotnet fsi {file}", "suffixes": [".fsx"]},
+    {"kind": "check", "label": "Build", "command": "dotnet build", "suffixes": [".fs", ".vb", ".fsproj", ".vbproj"]},
+    {"kind": "test", "label": "All tests", "command": "dotnet test", "suffixes": [".fs", ".vb", ".fsproj", ".vbproj"]}
+  ]
+}

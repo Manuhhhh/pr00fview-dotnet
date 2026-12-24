@@ -1,0 +1,28 @@
+%YAML 1.2
+---
+# Solutions of Visual Studio, for Pr00fview. Written for this repository.
+name: Visual Studio solution
+file_extensions: [sln]
+scope: source.solution
+contexts:
+  main:
+    - match: '#.*$'
+      scope: comment.line.number-sign.solution
+    - match: '\b(?:EndProjectSection|EndProject|EndGlobalSection|EndGlobal|ProjectSection|Project|GlobalSection|Global)\b'
+      scope: keyword.control.solution
+    - match: '\b(?:preSolution|postSolution|preProject|postProject)\b'
+      scope: constant.language.solution
+    - match: '\{\h{8}(?:-\h{4}){3}-\h{12}\}'
+      scope: constant.other.solution
+    - match: '"'
+      push:
+        - meta_scope: string.quoted.double.solution
+        - match: '\{\h{8}(?:-\h{4}){3}-\h{12}\}'
+          scope: constant.other.solution
+        - match: '"'
+          pop: true
+    - match: '^\s*([^=\n{]+?)\s*(=)\s*([^\n]*)'
+      captures:
+        1: variable.other.solution
+        2: keyword.operator.solution
+        3: string.unquoted.solution

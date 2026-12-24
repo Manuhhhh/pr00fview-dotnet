@@ -1,0 +1,154 @@
+{
+  "logo": {
+    "label": ".N",
+    "background": "#512bd4",
+    "color": "#ffffff"
+  },
+  "icons": {
+    "fs": {
+      "label": "F#",
+      "background": "#378bba",
+      "color": "#ffffff"
+    },
+    "fsi": {
+      "label": "F#",
+      "background": "#378bba",
+      "color": "#ffffff"
+    },
+    "fsx": {
+      "label": "F#",
+      "background": "#378bba",
+      "color": "#ffffff"
+    },
+    "vb": {
+      "label": "VB",
+      "background": "#00539c",
+      "color": "#ffffff"
+    },
+    "csproj": {
+      "label": "NET",
+      "background": "#512bd4",
+      "color": "#ffffff"
+    },
+    "fsproj": {
+      "label": "NET",
+      "background": "#512bd4",
+      "color": "#ffffff"
+    },
+    "vbproj": {
+      "label": "NET",
+      "background": "#512bd4",
+      "color": "#ffffff"
+    },
+    "sln": {
+      "label": "SLN",
+      "background": "#512bd4",
+      "color": "#ffffff"
+    },
+    "slnx": {
+      "label": "SLN",
+      "background": "#512bd4",
+      "color": "#ffffff"
+    },
+    "props": {
+      "label": "PRP",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "targets": {
+      "label": "TGT",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "pubxml": {
+      "label": "PUB",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "Web.config": {
+      "label": "CFG",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "web.config": {
+      "label": "CFG",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "App.config": {
+      "label": "CFG",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "app.config": {
+      "label": "CFG",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "packages.config": {
+      "label": "CFG",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "nuget.config": {
+      "label": "CFG",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "NuGet.Config": {
+      "label": "CFG",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "NuGet.config": {
+      "label": "CFG",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "resx": {
+      "label": "RES",
+      "background": "#6b7280",
+      "color": "#ffffff"
+    },
+    "aspx": {
+      "label": "ASP",
+      "background": "#0c7bb3",
+      "color": "#ffffff"
+    },
+    "ascx": {
+      "label": "ASP",
+      "background": "#0c7bb3",
+      "color": "#ffffff"
+    },
+    "ashx": {
+      "label": "ASP",
+      "background": "#0c7bb3",
+      "color": "#ffffff"
+    },
+    "asmx": {
+      "label": "ASP",
+      "background": "#0c7bb3",
+      "color": "#ffffff"
+    },
+    "master": {
+      "label": "ASP",
+      "background": "#0c7bb3",
+      "color": "#ffffff"
+    },
+    "launchSettings.json": {
+      "label": "NET",
+      "background": "#512bd4",
+      "color": "#ffffff"
+    },
+    "global.json": {
+      "label": "NET",
+      "background": "#512bd4",
+      "color": "#ffffff"
+    },
+    "appsettings.json": {
+      "label": "NET",
+      "background": "#512bd4",
+      "color": "#ffffff"
+    }
+  }
+}

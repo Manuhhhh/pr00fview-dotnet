@@ -1,0 +1,87 @@
+# .NET for Pr00fview
+
+A solution panel for [Pr00fview](https://github.com/Manuhhhh/pr00fview), modelled on Solution Explorer,
+the Error List and the NuGet manager of Visual Studio. It works with modern .NET on every system and,
+on Windows with Visual Studio, with projects of .NET Framework in their old format. It also adds colors,
+icons and commands for F# and Visual Basic.
+
+For the C# editor itself (colors, language server, tests of each file) add
+[pr00fview-csharp](https://github.com/Manuhhhh/pr00fview-csharp). Both can be installed together.
+
+## Install
+
+In Pr00fview, open **Extensions**, press **+**, choose **Install from GitHub…** and paste:
+
+    https://github.com/Manuhhhh/pr00fview-dotnet
+
+Or from a terminal:
+
+    pr00fview --install https://github.com/Manuhhhh/pr00fview-dotnet
+
+Then restart Pr00fview, switch on the extensions and press **Allow…** on **.NET solution**. Installing
+from a link needs a Pr00fview later than 0.6.0; with an earlier one, clone this repository and install
+each folder with `pr00fview --install <folder>`.
+
+## What it needs
+
+| Tool | For |
+| --- | --- |
+| [Node.js](https://nodejs.org) 20 or later, in `PATH` | The panel |
+| [.NET SDK](https://dotnet.microsoft.com/download) in `PATH`; tested with version 10 | Modern projects |
+| Windows with [Visual Studio](https://visualstudio.microsoft.com/downloads/) or its Build Tools, 2022 17.8 or later | Projects of .NET Framework |
+
+Some Linux distributions package ASP.NET Core apart from the SDK; web projects need it.
+
+## What each folder adds
+
+| Folder | Adds | Runs a program |
+| --- | --- | --- |
+| `dotnet` | Colors for F#, Visual Basic, project files, `.config` files and solutions; icons; the commands **Run**, **Watch**, **This script**, **Build** and **All tests** for F# and Visual Basic | Only the command you press, in a terminal |
+| `dotnet-solution` | The **.NET** panel | `dotnet` and, on Windows, the tools of Visual Studio, when you press a button |
+
+These programs run with your permissions and are not in a sandbox. Building a project can run code of
+that project, so allow the panel only where you trust it.
+
+## The panel
+
+At the side are the solution as a tree, the configuration, the startup project and its launch profile,
+with **Build**, **Run**, **Test**, **Rebuild**, **Clean** and **Restore**. Press a project to open it and
+see what it references. Over the code are these tabs:
+
+| Tab | What it does | .NET Framework |
+| --- | --- | --- |
+| Output | What the last command printed | Yes |
+| Errors | The errors and warnings of the last build, each one once | Yes |
+| Packages | Searches NuGet and adds or removes packages of the selected project | Only lists them |
+| Updates | Finds newer versions, known vulnerabilities and deprecated packages in the solution, and updates them one by one | No |
+| References | Adds or removes references to other projects of the solution | Only lists them |
+| Secrets | User secrets for development. It shows their names, never their values | No |
+| Publish | Publishes with a profile of the project or to a folder | Web projects |
+| New project | Creates a project from a template of the SDK and adds it to the solution | No |
+
+A solution with any project of .NET Framework in its old format is built with the MSBuild of Visual
+Studio, its packages in `packages.config` are restored, its tests run with `vstest.console` and its web
+projects start in IIS Express. A project for `net48` that starts with `<Project Sdk=…>` is a modern one.
+
+## Limits
+
+- Projects are read as text, without evaluating MSBuild: a value that depends on a property or a
+  condition is shown as it is written.
+- An error is not a link: the panel says its file and line, but cannot open it.
+- What you run from the panel cannot read from the keyboard.
+- **Updates** checks packages one project at a time in a solution with projects of .NET Framework, and
+  leaves those projects out.
+- Not included: a debugger, the designers of Windows Forms and WPF, ClickOnce and a profiler.
+
+## Development
+
+    npm test                               # no dependencies
+    node check/modern.mjs <folder>         # every button, on a copy of a solution, with the real SDK
+    node check/classic.mjs                 # .NET Framework; Windows with Visual Studio
+
+`check/modern.mjs` expects the sample solution it was written for, which is not in this repository.
+Each folder is installed by itself, so none can use files of another.
+
+## License
+
+[MIT](LICENSE)

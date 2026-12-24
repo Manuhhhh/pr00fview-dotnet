@@ -1,0 +1,159 @@
+%YAML 1.2
+---
+# F#, for Pr00fview. Written for this repository.
+name: F#
+file_extensions: [fs, fsi, fsx, fsscript]
+scope: source.fsharp
+variables:
+  name: '(?:[\p{L}_][\p{L}\p{N}_'']*|``[^`]+``)'
+contexts:
+  main:
+    - include: comments
+    - match: '^\s*(#(?:if|else|endif|nowarn|light|r|load|I|line|time|help|quit)\b)'
+      captures:
+        1: keyword.control.preprocessor.fsharp
+    - match: '\[<'
+      scope: punctuation.definition.annotation.fsharp
+      push:
+        - meta_scope: meta.annotation.fsharp
+        - match: '>\]'
+          scope: punctuation.definition.annotation.fsharp
+          pop: true
+        - include: comments
+        - include: strings
+        - include: numbers
+        - match: '{{name}}'
+          scope: variable.annotation.fsharp
+    - include: strings
+    - include: numbers
+    - match: '\b(namespace|module)\s+((?:(?:rec|global|private|internal|public)\s+)*)({{name}}(?:\.{{name}})*)'
+      captures:
+        1: keyword.other.fsharp
+        2: storage.modifier.fsharp
+        3: entity.name.namespace.fsharp
+    - match: '\b(open)\s+((?:type\s+)?)([\p{L}_][\w.]*)'
+      captures:
+        1: keyword.control.import.fsharp
+        2: keyword.other.fsharp
+        3: entity.name.namespace.fsharp
+    - match: '\b(type|exception)\s+((?:(?:private|internal|public)\s+)*)({{name}})'
+      captures:
+        1: storage.type.fsharp
+        2: storage.modifier.fsharp
+        3: entity.name.type.fsharp
+    - match: '\b(member|override|default)\s+((?:(?:inline|private|internal|public)\s+)*)(?:({{name}})\.)?({{name}})'
+      captures:
+        1: storage.type.fsharp
+        2: storage.modifier.fsharp
+        3: variable.language.fsharp
+        4: entity.name.function.fsharp
+    # A name followed by parameters is a function; by itself, a value.
+    - match: '\b(let!?|use!?|and!?)\s+((?:(?:rec|mutable|inline|private|internal|public)\s+)*)({{name}})(?=\s+[\p{L}_(])'
+      captures:
+        1: storage.type.fsharp
+        2: storage.modifier.fsharp
+        3: entity.name.function.fsharp
+    - match: '\b(?:let|use|and)\b!?'
+      scope: storage.type.fsharp
+    - match: '\b(?:if|then|elif|else|match|with|when|for|in|to|downto|do|while|try|finally|function|fun|return|yield|begin|end|done|lazy|assert|raise|failwith|failwithf)\b!?'
+      scope: keyword.control.fsharp
+    - match: '\b(?:abstract|class|constraint|delegate|extern|inherit|interface|member|new|of|struct|val|as|base|global|select|upcast|downcast|not|null|nameof|typeof|sizeof)\b'
+      scope: keyword.other.fsharp
+    - match: '\b(?:mutable|rec|inline|static|private|internal|public|override|default|sig|fixed)\b'
+      scope: storage.modifier.fsharp
+    - match: '\b(?:true|false)\b'
+      scope: constant.language.fsharp
+    - match: '\b(?:bool|byte|sbyte|int8|uint8|int16|uint16|int|int32|uint|uint32|int64|uint64|nativeint|unativeint|char|string|decimal|unit|float|float32|double|single|bigint|obj|exn|list|array|seq|option|voption|Result|Async|Task|Map|Set)\b'
+      scope: support.type.fsharp
+    - match: "'[\\p{L}_]\\w*(?!')"
+      scope: variable.parameter.type.fsharp
+    - match: '\b([\p{Lu}][\w'']*)(?=\.)'
+      scope: support.class.fsharp
+    - match: '\.({{name}})(?=\s*[(<])'
+      captures:
+        1: variable.function.fsharp
+    - match: '\|>|<\||>>|<<|->|<-|::|:>|:\?>?|\.\.|&&|\|\||<>|<=|>=|[-+*/%=<>|&@^!?]'
+      scope: keyword.operator.fsharp
+
+  comments:
+    - match: '///.*$'
+      scope: comment.block.documentation.fsharp
+    - match: '//.*$'
+      scope: comment.line.double-slash.fsharp
+    # `(*)` is an operator.
+    - match: '\(\*(?!\))'
+      push: comment
+
+  comment:
+    - meta_scope: comment.block.fsharp
+    - match: '\(\*(?!\))'
+      push: comment
+    - match: '\*\)'
+      pop: true
+
+  strings:
+    - match: '\$+"""'
+      push:
+        - meta_scope: string.quoted.triple.fsharp
+        - match: '"""'
+          pop: true
+        - include: hole
+    - match: '"""'
+      push:
+        - meta_scope: string.quoted.triple.fsharp
+        - match: '"""'
+          pop: true
+    - match: '(?:\$@|@\$)"'
+      push:
+        - meta_scope: string.quoted.other.fsharp
+        - match: '""'
+          scope: constant.character.escape.fsharp
+        - match: '"'
+          pop: true
+        - include: hole
+    - match: '@"'
+      push:
+        - meta_scope: string.quoted.other.fsharp
+        - match: '""'
+          scope: constant.character.escape.fsharp
+        - match: '"'
+          pop: true
+    - match: '\$"'
+      push:
+        - meta_scope: string.quoted.double.fsharp
+        - include: escapes
+        - match: '"'
+          pop: true
+        - include: hole
+    - match: '"'
+      push:
+        - meta_scope: string.quoted.double.fsharp
+        - include: escapes
+        - match: '%[-+0 ]*\d*(?:\.\d+)?[a-zA-Z]'
+          scope: constant.other.placeholder.fsharp
+        - match: '"B?'
+          pop: true
+    - match: "'(?:[^\\\\']|\\\\(?:[\\\\'\"ntbrafv0]|u\\h{4}|x\\h{2}|\\d{3}))'B?"
+      scope: string.quoted.single.fsharp
+
+  escapes:
+    - match: '\\(?:[\\"''ntbrafv0]|u\h{4}|U\h{8}|x\h{2}|\d{3})'
+      scope: constant.character.escape.fsharp
+
+  hole:
+    - match: '\{\{|\}\}'
+      scope: constant.character.escape.fsharp
+    - match: '\{'
+      scope: punctuation.section.interpolation.begin.fsharp
+      push:
+        - clear_scopes: 1
+        - match: '\}'
+          scope: punctuation.section.interpolation.end.fsharp
+          pop: true
+        - include: main
+
+  numbers:
+    - match: '\b0[xX][\h_]+(?:[a-zA-Z]+)?\b|\b0[oO][0-7_]+\w*\b|\b0[bB][01_]+\w*\b'
+      scope: constant.numeric.fsharp
+    - match: '\b\d[\d_]*(?:\.(?!\.)[\d_]*)?(?:[eE][-+]?\d+)?(?:uy|us|ul|UL|un|[ysluLnfFmMIQRZNG])?'
+      scope: constant.numeric.fsharp

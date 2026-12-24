@@ -1,0 +1,87 @@
+%YAML 1.2
+---
+# Visual Basic .NET, for Pr00fview. Written for this repository. Its keywords have no case.
+name: Visual Basic
+file_extensions: [vb]
+scope: source.vbnet
+variables:
+  name: '(?:\[[\p{L}_][\p{L}\p{N}_]*\]|[\p{L}_][\p{L}\p{N}_]*)'
+contexts:
+  main:
+    - match: "'''.*$"
+      scope: comment.block.documentation.vbnet
+    - match: "'.*$|(?i:\\bREM(?:\\s.*)?$)"
+      scope: comment.line.apostrophe.vbnet
+    - match: '^\s*(#(?i:if|elseif|else|end\s+if|const|region|end\s+region|disable|enable|externalsource)\b)'
+      captures:
+        1: keyword.control.preprocessor.vbnet
+    - match: '#\s*\d[^#\n]*#'
+      scope: constant.other.date.vbnet
+    - match: '\$"'
+      push:
+        - meta_scope: string.quoted.double.vbnet
+        - match: '""|\{\{|\}\}'
+          scope: constant.character.escape.vbnet
+        - match: '"'
+          pop: true
+        - match: '\{'
+          scope: punctuation.section.interpolation.begin.vbnet
+          push:
+            - clear_scopes: 1
+            - match: '\}'
+              scope: punctuation.section.interpolation.end.vbnet
+              pop: true
+            - include: main
+    - match: '"'
+      push:
+        - meta_scope: string.quoted.double.vbnet
+        - match: '""'
+          scope: constant.character.escape.vbnet
+        - match: '"[cC]?'
+          pop: true
+    - match: '&[hH][\h_]+(?:U?[SILsil])?|&[oO][0-7_]+|&[bB][01_]+'
+      scope: constant.numeric.vbnet
+    - match: '\b\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][-+]?\d+)?(?i:US|UI|UL|[SILDFR@!#%&])?'
+      scope: constant.numeric.vbnet
+    - match: '\b(?i:(End)\s+(Sub|Function|Property|Class|Module|Structure|Interface|Enum|Namespace|Operator|Event|Get|Set|AddHandler|RemoveHandler|RaiseEvent))\b'
+      scope: storage.type.vbnet
+    - match: '\b(?i:(End)\s+(If|Select|Try|While|With|Using|SyncLock))\b'
+      scope: keyword.control.vbnet
+    - match: '\b(?i:(Imports))\s+([\p{L}_][\w.]*)'
+      captures:
+        1: keyword.control.import.vbnet
+        2: entity.name.namespace.vbnet
+    - match: '\b(?i:(Namespace))\s+([\p{L}_][\w.]*)'
+      captures:
+        1: keyword.other.vbnet
+        2: entity.name.namespace.vbnet
+    - match: '\b(?i:(Class|Module|Structure|Interface|Enum))\s+({{name}})'
+      captures:
+        1: storage.type.vbnet
+        2: entity.name.type.vbnet
+    - match: '\b(?i:(Sub|Function|Property|Operator|Event))\s+({{name}})'
+      captures:
+        1: storage.type.vbnet
+        2: entity.name.function.vbnet
+    - match: '\b(?i:Exit|Continue)\s+(?i:Sub|Function|Property|For|Do|While|Select|Try)\b'
+      scope: keyword.control.vbnet
+    - match: '\b(?i:If|Then|ElseIf|Else|Select|Case|For|Each|To|Step|Next|Do|Loop|Until|While|Wend|Try|Catch|Finally|Throw|When|With|Using|SyncLock|Return|Yield|GoTo|On|Error|Resume|Stop|Await|End)\b'
+      scope: keyword.control.vbnet
+    - match: '\b(?i:Public|Private|Protected|Friend|Shared|Static|ReadOnly|WriteOnly|Overridable|Overrides|NotOverridable|MustOverride|MustInherit|NotInheritable|Overloads|Shadows|Partial|Async|Iterator|WithEvents|Default|Const|ByVal|ByRef|Optional|ParamArray|Narrowing|Widening|Custom)\b'
+      scope: storage.modifier.vbnet
+    - match: '\b(?i:Class|Module|Structure|Interface|Enum|Sub|Function|Property|Operator|Event|Delegate|Dim|ReDim|Get|Set)\b'
+      scope: storage.type.vbnet
+    - match: '\b(?i:Me|MyBase|MyClass)\b'
+      scope: variable.language.vbnet
+    - match: '\b(?i:True|False|Nothing)\b'
+      scope: constant.language.vbnet
+    - match: '\b(?i:Boolean|Byte|SByte|Short|UShort|Integer|UInteger|Long|ULong|Single|Double|Decimal|Char|String|Date|Object)\b'
+      scope: support.type.vbnet
+    - match: '\b(?i:And|AndAlso|Or|OrElse|Not|Xor|Mod|Is|IsNot|Like)\b'
+      scope: keyword.operator.word.vbnet
+    - match: '\b(?i:As|Of|In|Out|New|Inherits|Implements|Handles|AddHandler|RemoveHandler|RaiseEvent|AddressOf|GetType|TypeOf|NameOf|CType|DirectCast|TryCast|CBool|CByte|CChar|CDate|CDbl|CDec|CInt|CLng|CObj|CSByte|CShort|CSng|CStr|CUInt|CULng|CUShort|Call|Erase|Let|From|Where|Order|By|Group|Join|Aggregate|Distinct|Skip|Take|Into|Option|Explicit|Strict|Infer|Compare|Declare|Lib|Alias|Global)\b'
+      scope: keyword.other.vbnet
+    - match: '({{name}})(?=\s*\()'
+      scope: variable.function.vbnet
+    - match: '<>|<=|>=|:=|<<|>>|[-+*/\\^&]=?|[=<>?]'
+      scope: keyword.operator.vbnet

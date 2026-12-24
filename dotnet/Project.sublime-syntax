@@ -1,0 +1,22 @@
+%YAML 1.2
+---
+name: .NET project and configuration
+file_extensions:
+  - fsproj
+  - vbproj
+  - pubxml
+  - config
+  - runsettings
+  - ruleset
+  - csproj
+  - props
+  - targets
+  - slnx
+  - nuspec
+  - resx
+  - xaml
+  - axaml
+scope: text.xml.dotnet
+contexts:
+  main:
+    - include: scope:text.xml

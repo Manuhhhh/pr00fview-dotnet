@@ -1,0 +1,14 @@
+{
+  "manifest": 1,
+  "protocol": 1,
+  "id": "dotnet-solution",
+  "name": ".NET solution",
+  "category": "panel",
+  "icon": [
+    [[2, 3], [7, 3], [7, 7], [2, 7], [2, 3]],
+    [[4, 7], [4, 12], [9, 12]],
+    [[4, 9.5], [9, 9.5]],
+    [[9, 8], [14, 8], [14, 14], [9, 14], [9, 8]]
+  ],
+  "command": ["panel.mjs"]
+}
