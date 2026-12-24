@@ -25,130 +25,30 @@
       "background": "#00539c",
       "color": "#ffffff"
     },
-    "csproj": {
-      "label": "NET",
-      "background": "#512bd4",
-      "color": "#ffffff"
-    },
-    "fsproj": {
-      "label": "NET",
-      "background": "#512bd4",
-      "color": "#ffffff"
-    },
-    "vbproj": {
-      "label": "NET",
-      "background": "#512bd4",
-      "color": "#ffffff"
-    },
-    "sln": {
-      "label": "SLN",
-      "background": "#512bd4",
-      "color": "#ffffff"
-    },
-    "slnx": {
-      "label": "SLN",
-      "background": "#512bd4",
-      "color": "#ffffff"
-    },
-    "props": {
-      "label": "PRP",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "targets": {
-      "label": "TGT",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "pubxml": {
-      "label": "PUB",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "Web.config": {
-      "label": "CFG",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "web.config": {
-      "label": "CFG",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "App.config": {
-      "label": "CFG",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "app.config": {
-      "label": "CFG",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "packages.config": {
-      "label": "CFG",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "nuget.config": {
-      "label": "CFG",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "NuGet.Config": {
-      "label": "CFG",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "NuGet.config": {
-      "label": "CFG",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "resx": {
-      "label": "RES",
-      "background": "#6b7280",
-      "color": "#ffffff"
-    },
-    "aspx": {
-      "label": "ASP",
-      "background": "#0c7bb3",
-      "color": "#ffffff"
-    },
-    "ascx": {
-      "label": "ASP",
-      "background": "#0c7bb3",
-      "color": "#ffffff"
-    },
-    "ashx": {
-      "label": "ASP",
-      "background": "#0c7bb3",
-      "color": "#ffffff"
-    },
-    "asmx": {
-      "label": "ASP",
-      "background": "#0c7bb3",
-      "color": "#ffffff"
-    },
-    "master": {
-      "label": "ASP",
-      "background": "#0c7bb3",
-      "color": "#ffffff"
-    },
-    "launchSettings.json": {
-      "label": "NET",
-      "background": "#512bd4",
-      "color": "#ffffff"
-    },
-    "global.json": {
-      "label": "NET",
-      "background": "#512bd4",
-      "color": "#ffffff"
-    },
-    "appsettings.json": {
-      "label": "NET",
-      "background": "#512bd4",
-      "color": "#ffffff"
-    }
+    "csproj": "project.svg",
+    "fsproj": "project.svg",
+    "vbproj": "project.svg",
+    "sln": "solution.svg",
+    "slnx": "solution.svg",
+    "props": "properties.svg",
+    "targets": "targets.svg",
+    "pubxml": "publish.svg",
+    "Web.config": "config.svg",
+    "web.config": "config.svg",
+    "App.config": "config.svg",
+    "app.config": "config.svg",
+    "packages.config": "config.svg",
+    "nuget.config": "config.svg",
+    "NuGet.Config": "config.svg",
+    "NuGet.config": "config.svg",
+    "resx": "resource.svg",
+    "aspx": "web.svg",
+    "ascx": "web.svg",
+    "ashx": "web.svg",
+    "asmx": "web.svg",
+    "master": "web.svg",
+    "launchSettings.json": "project.svg",
+    "global.json": "project.svg",
+    "appsettings.json": "project.svg"
   }
 }
