@@ -12,7 +12,7 @@ const KEPT = 100_000
 const MOST_ITEMS = 2_000
 const MOST_ERRORS = 500
 /** Lines at the end of a long output that are shown first. */
-const LAST = 12
+const LAST = 6
 const RUNTIMES = ['win-x64', 'win-arm64', 'linux-x64', 'linux-arm64', 'linux-musl-x64', 'osx-x64', 'osx-arm64']
 
 const state = {
