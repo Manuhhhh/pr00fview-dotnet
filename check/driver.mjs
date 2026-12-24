@@ -1,5 +1,6 @@
 // Drives the panel as Pr00fview does.
 import { spawn } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
@@ -14,6 +15,7 @@ export class Panel {
     this.child = spawn(process.execPath, [program], { cwd: workspace, stdio: ['pipe', 'pipe', 'inherit'] })
     this.ended = new Promise((done) => this.child.on('exit', done))
     createInterface({ input: this.child.stdout }).on('line', (line) => {
+      if (process.env.RECORD) appendFileSync(process.env.RECORD, `${line}\n`)
       const message = JSON.parse(line)
       if (message.type === 'notice') this.notices.push(message.text)
       else this.views[message.place] = message

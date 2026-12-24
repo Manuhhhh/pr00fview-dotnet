@@ -49,7 +49,11 @@ try {
   await new Promise((done) => setTimeout(done, 500))
   await ok('and stops', (await fetch('http://localhost:8099/Hello.ashx').then(() => 'up', () => 'down')) === 'down')
   await ok('it ends well', (await panel.close()) === 0)
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
 } finally {
-  panel.child.kill()
-  rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+  // Ending its input also ends what it started. Windows may keep the folder a little longer.
+  await panel.close()
+  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
 }

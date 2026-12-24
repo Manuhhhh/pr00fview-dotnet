@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Panel } from '../check/driver.mjs'
 import { folder } from './folder.mjs'
@@ -12,8 +13,12 @@ const FILES = {
 }
 
 async function opened(t, files, language) {
+  // Before the folder is removed: Windows keeps the one where a program runs.
+  t.after(async () => {
+    panel.child.kill()
+    await panel.ended
+  })
   const panel = new Panel(folder(t, files), language)
-  t.after(() => panel.child.kill())
   await panel.until('the side', () => panel.views.side, 10_000)
   return panel
 }
@@ -67,4 +72,12 @@ test('classic projects say they need Visual Studio, and only show their packages
 test('an empty folder offers to create a project, in Spanish too', async (t) => {
   const panel = await opened(t, {}, 'es')
   assert.match(panel.words('side'), /Crear un proyecto/)
+})
+
+test('the icon is one that Pr00fview takes', async () => {
+  const { icon } = JSON.parse(readFileSync(new URL('../dotnet-solution/pr00fview-extension.json', import.meta.url), 'utf8'))
+  for (const line of icon) {
+    assert.ok(line.length > 1)
+    assert.ok(line.flat().every((at) => Number.isInteger(at) && at >= 0 && at <= 16))
+  }
 })
