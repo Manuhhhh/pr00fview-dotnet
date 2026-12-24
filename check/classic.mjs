@@ -14,8 +14,8 @@ const panel = new Panel(root)
 const ask = () => fetch('http://localhost:8099/Hello.ashx', { signal: AbortSignal.timeout(10_000) })
 async function ok(what, holds) {
   if (!holds) {
-    await panel.show('output')
-    assert.fail(`${what}\n${panel.blocks('main').find(({ code }) => code).text.slice(-6000)}`)
+
+    assert.fail(`${what}\n${(await panel.output()).slice(-6000)}`)
   }
   console.log(`ok: ${what}`)
 }

@@ -4,8 +4,8 @@ import { find, project, solution } from '../dotnet-solution/solution.mjs'
 import { folder } from './folder.mjs'
 
 test('finds solutions first and skips what a build leaves', (t) => {
-  const root = folder(t, { 'a/A.csproj': '', 'Z.sln': '', 'b/B.fsproj': '', 'b/obj/C.vbproj': '', '.x/D.csproj': '' })
-  assert.deepEqual(find(root), ['Z.sln', 'a/A.csproj', 'b/B.fsproj'])
+  const root = folder(t, { 'a/A.csproj': '', 'Z.sln': '', 'a/Old.slnx': '', 'b/B.fsproj': '', 'b/obj/C.vbproj': '', '.x/D.csproj': '' })
+  assert.deepEqual(find(root), ['Z.sln', 'a/Old.slnx', 'a/A.csproj', 'b/B.fsproj'])
 })
 
 test('reads the folders and configurations of both kinds of solution', (t) => {

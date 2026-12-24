@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The .NET solution panel. At the side, the solution and what to do with it; over the code, the
 // output, the errors and what concerns the selected project. Each message is one line of JSON.
-import { posix } from 'node:path'
+import { posix, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { flows, visualStudio } from './flows.mjs'
 import { foundPackages, problems, secretNames, templates } from './output.mjs'
@@ -10,6 +10,9 @@ import { find, project, solution } from './solution.mjs'
 
 const KEPT = 100_000
 const MOST_ITEMS = 2_000
+const MOST_ERRORS = 500
+/** Lines at the end of a long output that are shown first. */
+const LAST = 12
 const RUNTIMES = ['win-x64', 'win-arm64', 'linux-x64', 'linux-arm64', 'linux-musl-x64', 'osx-x64', 'osx-arm64']
 
 const state = {
@@ -91,7 +94,6 @@ function status() {
 function side() {
   const title = '.NET'
   const actions = [
-    { id: 'refresh', label: tr('Volver a leer', 'Read again'), icon: 'refresh' },
     { id: 'tab-new', label: tr('Proyecto nuevo', 'New project'), icon: 'add' },
   ]
   if (!state.all.length) {
@@ -115,7 +117,7 @@ function side() {
     blocks.push(select('profile', tr('Perfil de inicio', 'Launch profile'), startup.profiles, state.profile))
   }
   if (startup && !startup.classic) {
-    const label = tr('Aplicar los cambios mientras corre', 'Apply changes while it runs')
+    const label = tr('Recarga en caliente', 'Hot reload')
     blocks.push({ kind: 'toggle', id: 'watch', label, on: state.watch })
   }
   blocks.push(
@@ -249,8 +251,19 @@ const classicOnly = () =>
   )
 
 function output() {
-  const said = state.job?.output.trim()
-  return [...status(), { kind: 'text', text: said || tr('Todavía no hay salida.', 'No output yet.'), code: true }]
+  const said = (state.job?.output.trim() ?? '').replaceAll(`${state.workspace}${sep}`, '')
+  const code = (words) => ({ kind: 'text', text: words, code: true })
+  if (!said) return [...status(), text(tr('Todavía no hay salida.', 'No output yet.'), 'muted')]
+  // A long text is shown from its start, and what matters is usually at its end.
+  const lines = said.split('\n')
+  if (lines.length <= LAST) return [...status(), code(said)]
+  return [
+    ...status(),
+    { kind: 'heading', text: tr('Lo último', 'Latest') },
+    code(lines.slice(-LAST).join('\n')),
+    { kind: 'heading', text: tr('Todo', 'Everything') },
+    code(said),
+  ]
 }
 
 function errors() {
@@ -258,20 +271,15 @@ function errors() {
     return [text(tr('La última compilación no dejó errores ni advertencias.', 'The last build left no errors or warnings.'), 'muted')]
   }
   const wrong = state.errors.filter(({ error }) => error).length
-  const rows = state.errors.slice(0, 1_000).map(({ error, code, message, path, line, column }) => [
-    error ? tr('Error', 'Error') : tr('Advertencia', 'Warning'),
-    code,
-    message,
-    line ? `${path}:${line}:${column}` : path,
-  ])
+  // One text each, and not a table, which would cut the messages.
+  const listed = state.errors.slice(0, MOST_ERRORS).map(({ error, code, message, path, line, column }) => {
+    const kind = error ? tr('Error', 'Error') : tr('Advertencia', 'Warning')
+    return text(`${kind} ${code} · ${line ? `${path}:${line}:${column}` : path}\n${message}`, error ? 'bad' : 'normal')
+  })
+  const warnings = state.errors.length - wrong
   return [
-    text(tr(`${wrong} errores, ${state.errors.length - wrong} advertencias`, `${wrong} errors, ${state.errors.length - wrong} warnings`), wrong ? 'bad' : 'normal'),
-    {
-      kind: 'table',
-      id: 'problems',
-      columns: [tr('Tipo', 'Kind'), tr('Código', 'Code'), tr('Mensaje', 'Message'), tr('Lugar', 'Place')],
-      rows,
-    },
+    { kind: 'heading', text: tr(`${wrong} errores, ${warnings} advertencias`, `${wrong} errors, ${warnings} warnings`) },
+    ...listed,
   ]
 }
 
@@ -731,11 +739,6 @@ function press(id, fields) {
     state.job.stopped = true
     if (state.job.child) kill(state.job.child)
     return
-  }
-  if (id === 'refresh') {
-    state.secrets = null
-    look()
-    return draw()
   }
   // The rest starts something, and only one thing runs at a time.
   if (busy()) return

@@ -44,7 +44,8 @@ function items(xml, name) {
   return [...xml.matchAll(all)].map(([, tag, body = '']) => ({ tag, body }))
 }
 
-/** Paths of the solutions and projects below `root`, with `/`, solutions first. */
+/** Paths of the solutions and projects below `root`, with `/`: solutions first and, of
+ * them, the ones closest to `root`. */
 export function find(root) {
   const found = []
   const visit = (folder, depth) => {
@@ -64,7 +65,8 @@ export function find(root) {
     }
   }
   visit('', 0)
-  return found.sort((a, b) => PROJECT.test(a) - PROJECT.test(b) || a.localeCompare(b))
+  const depth = (path) => (PROJECT.test(path) ? 1_000 : path.split('/').length)
+  return found.sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))
 }
 
 /** The projects of the text of a `.sln`, as `{path, folder}`, and its configurations. */

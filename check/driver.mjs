@@ -81,7 +81,7 @@ export class Panel {
 
   async output() {
     await this.show('output')
-    return this.blocks('main').find(({ code }) => code).text
+    return this.blocks('main').findLast(({ code }) => code)?.text ?? ''
   }
 
   async close() {
