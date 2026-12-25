@@ -164,7 +164,7 @@ test('Mono starts a classic program and runs its tests', async (t) => {
   await does.run(alone, project, 'Debug')
   assert.equal(lines().at(-1), '/bin/mono /work/O.exe')
   await does.test(alone, 'Debug')
-  assert.match(lines().at(-1), /^\/bin\/mono .*microsoft\.testplatform\/[\d.]+\/tools\/.*vstest\.console\.exe \/work\/O\.exe \/Logger/)
+  assert.match(lines().at(-1).replace(/\\/g, '/'), /^\/bin\/mono .*microsoft\.testplatform\/[\d.]+\/tools\/.*vstest\.console\.exe \/work\/O\.exe \/Logger/)
 })
 
 test('without Mono nothing is built to run it, and the modern tests still run', async (t) => {
