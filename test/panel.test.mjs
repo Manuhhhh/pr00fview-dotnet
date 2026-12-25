@@ -44,6 +44,14 @@ test('shows the solution as a tree that opens and closes', async (t) => {
   assert.equal(await panel.close(), 0)
 })
 
+test('running comes first, and settings and secondary actions step back', async (t) => {
+  const panel = await opened(t, FILES)
+  const rows = Object.fromEntries(panel.views.side.blocks.filter(({ layout }) => layout).map((one) => [one.layout, one.blocks]))
+  assert.deepEqual(rows.fill.map(({ id, primary }) => [id, Boolean(primary)]), [['run', true], ['build', false], ['test', false]])
+  assert.deepEqual(rows.quiet.map(({ id }) => id), ['rebuild', 'clean', 'restore'])
+  assert.deepEqual(rows.fields.map(({ id }) => id).slice(0, 2), ['configuration', 'startup'])
+})
+
 test('refuses what could be read as an option or leaves the folder', async (t) => {
   const panel = await opened(t, FILES)
   await panel.show('packages')

@@ -46,7 +46,7 @@ async function part(body) {
 async function running({ root, panel, ok, selectProject, choose }) {
   ok('it builds', (await panel.press('side', 'build')) === 'succeeded')
   await panel.show('errors')
-  ok('its warning is listed', /CS0168/.test(panel.words('main')) && /0 errors, 3 warnings/.test(panel.words('main')))
+  ok('its warning is listed', /CS0168/.test(panel.words('main')) && /"3 warnings"/.test(panel.words('main')))
   ok('it runs', (await panel.press('side', 'run')) === 'succeeded' && /Total +355\.00/.test(await panel.output()))
   await choose('profile', 'Members')
   await choose('configuration', 'Release')

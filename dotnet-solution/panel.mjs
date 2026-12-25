@@ -107,52 +107,71 @@ function side() {
   }
   const starts = state.projects.filter(({ runs }) => runs)
   const startup = byPath(state.startup)
+  const row = (layout, blocks) => ({ kind: 'row', layout, blocks })
+  // What runs takes the place of what would start: only one thing goes at a time.
+  const first = busy()
+    ? { kind: 'button', id: 'stop', label: tr('Detener', 'Stop'), icon: 'close', primary: true }
+    : button('run', tr('Ejecutar', 'Run'), { icon: 'play', primary: true })
   const blocks = [
-    select('solution', tr('Solución o proyecto', 'Solution or project'), state.all, state.open),
+    select('solution', '', state.all, state.open),
+    row('fill', [
+      ...(startup || busy() ? [first] : []),
+      button('build', tr('Compilar', 'Build'), { primary: !startup && !busy() }),
+      button('test', tr('Probar', 'Test')),
+    ]),
+    row('quiet', [
+      button('rebuild', tr('Recompilar', 'Rebuild')),
+      button('clean', tr('Limpiar', 'Clean')),
+      button('restore', tr('Restaurar', 'Restore')),
+    ]),
+  ]
+  if (state.job) {
+    blocks.push(
+      row('quiet', [
+        ...status(),
+        // One of them, so that it all fits in a line: the other is a tab beside it.
+        state.errors.length
+          ? { kind: 'button', id: 'tab-errors', label: counted() }
+          : { kind: 'button', id: 'tab-output', label: tr('Salida', 'Output') },
+      ]),
+    )
+  }
+  const settings = [
     select('configuration', tr('Configuración', 'Configuration'), state.configurations, state.configuration),
   ]
   if (starts.length) {
     const options = starts.map(({ path, name }) => ({ value: path, label: name }))
-    blocks.push(select('startup', tr('Proyecto de inicio', 'Startup project'), options, state.startup))
+    settings.push(select('startup', tr('Proyecto de inicio', 'Startup project'), options, state.startup))
   }
   if (startup?.profiles.length > 1) {
-    blocks.push(select('profile', tr('Perfil de inicio', 'Launch profile'), startup.profiles, state.profile))
+    settings.push(select('profile', tr('Perfil de inicio', 'Launch profile'), startup.profiles, state.profile))
   }
   if (startup && !startup.classic) {
-    const label = tr('Recarga en caliente', 'Hot reload')
-    blocks.push({ kind: 'toggle', id: 'watch', label, on: state.watch })
+    settings.push({ kind: 'toggle', id: 'watch', label: tr('Recarga en caliente', 'Hot reload'), on: state.watch })
   }
   blocks.push(
-    {
-      kind: 'row',
-      blocks: [
-        button('build', tr('Compilar', 'Build'), { primary: true }),
-        button('run', tr('Ejecutar', 'Run'), { enabled: !busy() && Boolean(startup) }),
-        button('test', tr('Probar', 'Test')),
-      ],
-    },
-    {
-      kind: 'row',
-      blocks: [
-        button('rebuild', tr('Recompilar', 'Rebuild')),
-        button('clean', tr('Limpiar', 'Clean')),
-        button('restore', tr('Restaurar', 'Restore')),
-      ],
-    },
-    ...status(),
+    row('fields', settings),
+    { kind: 'heading', text: `${isSolution() ? tr('Proyectos', 'Projects') : tr('Proyecto', 'Project')}${shared() ? ` · ${shared()}` : ''}` },
+    { kind: 'list', id: 'tree', items: tree() },
   )
-  if (state.job) {
-    const wrong = state.errors.filter(({ error }) => error).length
-    const warnings = state.errors.length - wrong
-    const row = [
-      { kind: 'button', id: 'tab-output', label: tr('Salida', 'Output') },
-      { kind: 'button', id: 'tab-errors', label: tr(`Errores ${wrong} · ${warnings}`, `Errors ${wrong} · ${warnings}`) },
-    ]
-    if (busy()) row.push({ kind: 'button', id: 'stop', label: tr('Detener', 'Stop') })
-    blocks.push({ kind: 'row', blocks: row })
-  }
-  blocks.push({ kind: 'list', id: 'tree', items: tree() })
   render('side', { title, actions, blocks })
+}
+
+/** How many errors and warnings there are, without the ones there are none of. */
+function counted() {
+  const wrong = state.errors.filter(({ error }) => error).length
+  const warnings = state.errors.length - wrong
+  const some = (count, one, many) => (count ? [`${count} ${count === 1 ? one : many}`] : [])
+  return [
+    ...some(wrong, 'error', tr('errores', 'errors')),
+    ...some(warnings, tr('advertencia', 'warning'), tr('advertencias', 'warnings')),
+  ].join(', ')
+}
+
+/** The framework, when every project has the same: it is said once and not in each row. */
+function shared() {
+  const all = new Set(state.projects.filter(({ missing }) => !missing).map(({ framework }) => framework))
+  return all.size === 1 ? [...all][0] : ''
 }
 
 /** The solution as a tree: its folders, their projects and, in each one, what it depends on. */
@@ -186,7 +205,7 @@ function branch(one, depth) {
     {
       id: `p:${one.path}`,
       label: one.name,
-      detail: one.missing ? tr('no se encontró', 'not found') : one.framework,
+      detail: one.missing ? tr('no se encontró', 'not found') : shared() ? '' : one.framework,
       depth,
       open,
       selected: one.path === state.selected,
@@ -234,7 +253,7 @@ function main(same = false) {
   }))
   const about = ['packages', 'references', 'secrets', 'publish', 'file'].includes(state.tab)
   const name = about && selected() ? `${selected().name}: ` : ''
-  render('main', { title: `${name}${TABS[state.tab]()}`, blocks: [{ kind: 'row', blocks: tabs }, ...views[state.tab]()] }, same)
+  render('main', { title: `${name}${TABS[state.tab]()}`, blocks: [{ kind: 'row', layout: 'quiet', blocks: tabs }, ...views[state.tab]()] }, same)
 }
 
 /** The blocks of a tab about one project, or what is missing to show it. */
@@ -274,15 +293,13 @@ function errors() {
   if (!state.errors.length) {
     return [text(tr('La última compilación no dejó errores ni advertencias.', 'The last build left no errors or warnings.'), 'muted')]
   }
-  const wrong = state.errors.filter(({ error }) => error).length
   // One text each, and not a table, which would cut the messages.
   const listed = state.errors.slice(0, MOST_ERRORS).map(({ error, code, message, path, line, column }) => {
     const kind = error ? tr('Error', 'Error') : tr('Advertencia', 'Warning')
     return text(`${kind} ${code} · ${line ? `${path}:${line}:${column}` : path}\n${message}`, error ? 'bad' : 'normal')
   })
-  const warnings = state.errors.length - wrong
   return [
-    { kind: 'heading', text: tr(`${wrong} errores, ${warnings} advertencias`, `${wrong} errors, ${warnings} warnings`) },
+    { kind: 'heading', text: counted() },
     ...listed,
   ]
 }
