@@ -10,5 +10,10 @@
     [[4, 10], [9, 10]],
     [[9, 8], [14, 8], [14, 14], [9, 14], [9, 8]]
   ],
+  "creates": [
+    { "id": "class", "label": "New class", "label_es": "Nueva clase", "beside": [".csproj"] },
+    { "id": "interface", "label": "New interface", "label_es": "Nueva interfaz", "beside": [".csproj"] },
+    { "id": "controller", "label": "New controller", "label_es": "Nuevo controlador", "beside": [".csproj"] }
+  ],
   "command": ["panel.mjs"]
 }

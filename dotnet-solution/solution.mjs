@@ -125,6 +125,14 @@ export function solution(root, path) {
   }
 }
 
+/** Of what `find` gave, what is worth opening: the solutions, and the projects in none of them. */
+export function openable(root, found) {
+  const solutions = found.filter((path) => !PROJECT.test(path))
+  // As Windows compares them: a solution may write a path with other capitals.
+  const inside = new Set(solutions.flatMap((path) => solution(root, path).projects.map((one) => one.path.toLowerCase())))
+  return found.filter((path) => !inside.has(path.toLowerCase()))
+}
+
 /** The text of the file `name` closest to `folder`, going up to `root`. */
 function above(root, folder, name) {
   for (let at = folder; ; at = posix.dirname(at)) {
@@ -168,6 +176,21 @@ export function oldPackages(root, path) {
     const id = attribute(tag, 'id')
     return id ? [{ id, version: attribute(tag, 'version') ?? '' }] : []
   })
+}
+
+/** The project of C# that `folder`, relative to `root`, belongs to: the closest above, or `''`. */
+export function owner(root, folder) {
+  if (/^(?:\.\.(?:\/|$)|\/)/.test(posix.normalize(folder || '.'))) return ''
+  for (let at = posix.normalize(folder || '.'); ; at = posix.dirname(at)) {
+    let files = []
+    try {
+      files = readdirSync(join(root, at)).filter((file) => /\.csproj$/i.test(file)).sort()
+    } catch {
+      // The folder may not be there yet.
+    }
+    if (files.length) return posix.join(at, files[0])
+    if (at === '.') return ''
+  }
 }
 
 /** What a project declares. `classic` is one of .NET Framework in its old format, for which the

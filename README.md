@@ -46,6 +46,7 @@ that project, so allow the panel only where you trust it.
 
 ## The panel
 
+With several solutions, a list at the top chooses one; projects that are in none of them are there too.
 At the side are the solution as a tree, the configuration, the startup project and its launch profile,
 with **Build**, **Run**, **Test**, **Rebuild**, **Clean** and **Restore**. Press a project to open it and
 see what it references. Over the code are these tabs:
@@ -59,7 +60,7 @@ see what it references. Over the code are these tabs:
 | References | Adds or removes references to other projects of the solution | Only lists them |
 | Secrets | User secrets for development. It shows their names, never their values | No |
 | Publish | Publishes with a profile of the project or to a folder | Web projects, on Windows |
-| New file | Creates a class, an interface or, in a web project, an API controller in C#, with the namespace of its folder. The **+** of a project in the tree opens it | No |
+| New file | Creates a class, an interface or, in a web project, an API controller in C#, with the namespace of its folder. The **+** of a project in the tree opens it. A right click on a folder of the explorer, inside a C# project, creates them right there | No |
 | New project | Creates a project from a template of the SDK and adds it to the solution | No |
 
 On Windows, a solution with any project of .NET Framework in its old format is built with the MSBuild of Visual

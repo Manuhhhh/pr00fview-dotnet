@@ -27,7 +27,7 @@ async function ok(what, holds) {
 
 try {
   await panel.until('the solution', () => panel.block('side', 'tree'))
-  await ok('it opens the solution', panel.block('side', 'solution').value === 'Classic.sln')
+  await ok('it opens the solution', panel.words('side').includes('Classic.sln'))
   await ok('it restores packages.config and builds', (await panel.press('side', 'build')) === 'succeeded')
   await ok('the packages are beside the solution', existsSync(join(root, 'packages/Newtonsoft.Json.13.0.3')))
   if (!windows) {

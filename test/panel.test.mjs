@@ -44,6 +44,25 @@ test('shows the solution as a tree that opens and closes', async (t) => {
   assert.equal(await panel.close(), 0)
 })
 
+test('only solutions and what is in none are offered to open', async (t) => {
+  const old = '\nProject("{F}") = "Two", "Two\\TWO.csproj", "{A}"\nEndProject\n'
+  const panel = await opened(t, { ...FILES, 'old/Old.sln': old, 'old/Two/Two.csproj': PROJECT(), 'loose/Loose.csproj': PROJECT() })
+  const offered = panel.block('side', 'solution').options.map(({ value }) => value)
+  assert.deepEqual(offered, ['S.slnx', 'old/Old.sln', 'loose/Loose.csproj'])
+  await pressed(panel, 'side', 'solution', 'choose', { value: 'loose/Loose.csproj' })
+  assert.deepEqual(labels(panel).slice(0, 1), ['Loose'])
+  // One of a solution is reached through it.
+  panel.event('side', 'solution', 'choose', { value: 'src/App.csproj' })
+  await pressed(panel, 'side', 'solution', 'choose', { value: 'S.slnx' })
+  assert.deepEqual(labels(panel), ['src', 'App', 'Gone', 'Lib'])
+})
+
+test('with a single one to open there is nothing to choose', async (t) => {
+  const panel = await opened(t, FILES)
+  assert.equal(panel.block('side', 'solution'), undefined)
+  assert.deepEqual(panel.views.side.blocks[0], { kind: 'text', text: 'S.slnx', tone: 'muted' })
+})
+
 test('running comes first, and settings and secondary actions step back', async (t) => {
   const panel = await opened(t, FILES)
   const rows = Object.fromEntries(panel.views.side.blocks.filter(({ layout }) => layout).map((one) => [one.layout, one.blocks]))
@@ -111,6 +130,42 @@ test('an older C# gets a namespace with braces, and a library no controllers', a
   assert.deepEqual(panel.block('main', 'kind').options.map(({ value }) => value), ['class', 'interface'])
   await create('class', 'Order')
   assert.equal(read('Order.cs'), 'namespace My_Lib\n{\n    public class Order\n    {\n    }\n}\n')
+})
+
+test('the explorer asks for a file and gets its place or why there is none', async (t) => {
+  const web = SDK('Microsoft.NET.Sdk.Web', 'net10.0', '<RootNamespace>Shop.Api</RootNamespace>')
+  const files = {
+    'S.slnx': '<Solution></Solution>',
+    'src/Api/Api.csproj': web,
+    'src/Lib/Lib.csproj': SDK('Microsoft.NET.Sdk', 'net10.0'),
+    'src/Api/Order.cs': 'mine',
+    'old/Old.csproj': '<Project ToolsVersion="15.0"><PropertyGroup><TargetFrameworkVersion>v4.8</TargetFrameworkVersion></PropertyGroup></Project>',
+  }
+  const panel = await opened(t, files)
+  const ask = async (id, folder, name) => {
+    const before = panel.created.length
+    panel.event('side', id, 'create', { revision: 40 + before, folder, name })
+    await panel.until('an answer', () => panel.created.length > before, 10_000)
+    const { revision, path, problem } = panel.created.at(-1)
+    assert.equal(revision, 40 + before)
+    return path ?? problem
+  }
+  const read = (file) => readFileSync(join(panel.root, file), 'utf8')
+  // In the namespace of the folder, whichever solution is open, with the ending or without it.
+  assert.equal(await ask('interface', 'src/Api/Models', 'IOrders.cs'), 'src/Api/Models/IOrders.cs')
+  assert.equal(read('src/Api/Models/IOrders.cs'), 'namespace Shop.Api.Models;\n\npublic interface IOrders\n{\n}\n')
+  // Where it was asked for, not where controllers usually go.
+  assert.equal(await ask('controller', 'src/Api', 'Orders'), 'src/Api/OrdersController.cs')
+  assert.equal(await ask('class', 'src/Lib', 'Price'), 'src/Lib/Price.cs')
+  assert.match(await ask('class', 'src/Api', 'Order'), /already exists/)
+  assert.equal(read('src/Api/Order.cs'), 'mine')
+  assert.match(await ask('controller', 'src/Lib', 'Orders'), /ASP\.NET Core/)
+  assert.match(await ask('class', 'old', 'Order'), /modern C#/)
+  assert.match(await ask('class', 'src', 'Order'), /inside no C# project/)
+  assert.match(await ask('class', '../out', 'Order'), /inside no C# project/)
+  assert.match(await ask('class', 'src/Api', '2nd'), /Write a name/)
+  assert.match(await ask('record', 'src/Api', 'Order'), /not something/)
+  assert.ok(!panel.views.main && !panel.notices.length)
 })
 
 test('a new file never replaces another, leaves its project or has a wrong name', async (t) => {

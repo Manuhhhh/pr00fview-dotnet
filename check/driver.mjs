@@ -9,6 +9,8 @@ const program = fileURLToPath(new URL('../dotnet-solution/panel.mjs', import.met
 export class Panel {
   views = {}
   notices = []
+  /** What was answered to each file asked for from the explorer. */
+  created = []
   #changed = () => {}
 
   constructor(workspace, language = 'en') {
@@ -18,6 +20,7 @@ export class Panel {
       if (process.env.RECORD) appendFileSync(process.env.RECORD, `${line}\n`)
       const message = JSON.parse(line)
       if (message.type === 'notice') this.notices.push(message.text)
+      else if (message.type === 'created') this.created.push(message)
       else this.views[message.place] = message
       this.#changed()
     })

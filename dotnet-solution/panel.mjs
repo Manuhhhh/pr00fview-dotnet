@@ -8,7 +8,7 @@ import { findMono } from './framework.mjs'
 import { flows, obstacle, visualStudio } from './flows.mjs'
 import { foundPackages, problems, secretNames, templates } from './output.mjs'
 import { kill, start } from './runner.mjs'
-import { find, project, solution } from './solution.mjs'
+import { find, openable, owner, project, solution } from './solution.mjs'
 
 const windows = process.platform === 'win32'
 const KEPT = 100_000
@@ -21,8 +21,9 @@ const RUNTIMES = ['win-x64', 'win-arm64', 'linux-x64', 'linux-arm64', 'linux-mus
 const state = {
   workspace: process.cwd(),
   spanish: false,
-  /** Every solution and project found, and the one that is open. */
+  /** Every solution and project found, those offered to open, and the one that is. */
   all: [],
+  offered: [],
   open: '',
   projects: [],
   folders: new Map(),
@@ -121,7 +122,7 @@ function side() {
     ? { kind: 'button', id: 'stop', label: tr('Detener', 'Stop'), icon: 'close', primary: true }
     : button('run', tr('Ejecutar', 'Run'), { icon: 'play', primary: !unstarted, ...(unstarted && { enabled: false }) })
   const blocks = [
-    select('solution', '', state.all, state.open),
+    state.offered.length > 1 ? select('solution', '', state.offered, state.open) : text(state.open, 'muted'),
     row('fill', [
       ...(startup || busy() ? [first] : []),
       button('build', tr('Compilar', 'Build'), { primary: (!startup || Boolean(unstarted)) && !busy() }),
@@ -667,7 +668,8 @@ function load() {
 
 function look() {
   state.all = find(state.workspace)
-  if (!state.all.includes(state.open)) state.open = state.all[0] ?? ''
+  state.offered = openable(state.workspace, state.all)
+  if (!state.offered.includes(state.open)) state.open = state.offered[0] ?? ''
   load()
 }
 
@@ -765,6 +767,28 @@ function makeFile(fields) {
   state.form += 1
   draw()
   notice(tr(`Se creó ${file.path}.`, `Created ${file.path}.`))
+}
+
+/** A file asked for in the menu of the explorer, made in that very folder. */
+function makeHere({ id: kind, revision, folder: place = '', name: written = '' }) {
+  const answer = (problem) => send({ type: 'created', revision, problem })
+  if (!Object.hasOwn(KINDS, kind)) return answer(tr('Eso no es algo que se cree desde acá.', 'That is not something created from here.'))
+  const path = owner(state.workspace, place)
+  if (!path) return answer(tr('Esta carpeta no está dentro de ningún proyecto de C#.', 'This folder is inside no C# project.'))
+  const name = written.trim().replace(/\.cs$/i, '')
+  if (!typeName(name)) return answer(tr('Escribí un nombre: letras, números y guiones bajos.', 'Write a name: letters, digits and underscores.'))
+  const one = project(state.workspace, path)
+  const able = kinds(one)
+  if (!able.length) return answer(tr(`Solo en proyectos modernos de C#: ${one.name} es de .NET Framework.`, `Only in modern C# projects: ${one.name} is one of .NET Framework.`))
+  if (!able.includes(kind)) return answer(tr(`Los controladores van en un proyecto de ASP.NET Core, y ${one.name} no lo es.`, `Controllers go in an ASP.NET Core project, and ${one.name} is not one.`))
+  const file = source(one, kind, name, posix.relative(posix.dirname(path), place || '.'))
+  try {
+    write(state.workspace, file)
+  } catch (error) {
+    if (error.code === 'EEXIST') return answer(tr(`${file.path} ya existe.`, `${file.path} already exists.`))
+    return answer(tr(`No se pudo crear ${file.path}: ${error.message}`, `${file.path} could not be created: ${error.message}`))
+  }
+  send({ type: 'created', revision, path: file.path })
 }
 
 function makeProject(fields) {
@@ -895,7 +919,7 @@ function press(id, fields) {
 }
 
 function choose(id, value) {
-  if (id === 'solution' && state.all.includes(value)) {
+  if (id === 'solution' && state.offered.includes(value)) {
     state.open = value
     Object.assign(state, { selected: '', startup: '', health: null, secrets: null })
     load()
@@ -975,6 +999,7 @@ createInterface({ input: process.stdin })
       look()
       side()
     } else if (message.type === 'event') {
+      if (message.action === 'create') return makeHere(message)
       // An event about a view that is no longer there says nothing about this one.
       if (message.action === 'close' || message.revision === revision[message.place]) on(message)
     }
