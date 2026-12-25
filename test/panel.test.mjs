@@ -13,7 +13,10 @@ const FILES = {
   'src/Lib.fsproj': PROJECT(),
 }
 
-async function opened(t, files, language) {
+const FEATURES = ['menu', 'open', 'bottom', 'header']
+const SOLUTION = "Solution 'S'"
+
+async function opened(t, files, language, features) {
   // Before the folder is removed: Windows keeps the one where a program runs.
   t.after(async () => {
     panel.child.kill()
@@ -21,7 +24,7 @@ async function opened(t, files, language) {
   })
   // Made after the hook above: Windows does not remove the folder of a program that is running.
   const root = folder(t, files)
-  const panel = Object.assign(new Panel(root, language), { root })
+  const panel = Object.assign(new Panel(root, language, features), { root })
   await panel.until('the side', () => panel.views.side, 10_000)
   return panel
 }
@@ -34,13 +37,18 @@ const pressed = async (panel, place, id, action, more) => {
 
 test('shows the solution as a tree that opens and closes', async (t) => {
   const panel = await opened(t, FILES)
-  assert.deepEqual(labels(panel), ['src', 'App', 'Gone', 'Lib'])
+  assert.deepEqual(labels(panel), [SOLUTION, 'src', 'App', 'Gone', 'Lib'])
   assert.equal(panel.block('side', 'startup').value, 'src/App.csproj')
-  assert.equal(panel.block('side', 'tree').items[2].detail, 'not found')
+  assert.equal(panel.block('side', 'tree').items[3].detail, 'not found')
   await pressed(panel, 'side', 'tree', 'item', { item: 'p:src/Lib.fsproj' })
-  assert.deepEqual(labels(panel), ['src', 'App', 'Gone', 'Lib', 'One'])
+  assert.deepEqual(labels(panel), [SOLUTION, 'src', 'App', 'Gone', 'Lib', 'Dependencies'])
   await pressed(panel, 'side', 'tree', 'item', { item: 'f:src' })
-  assert.deepEqual(labels(panel), ['src'])
+  assert.deepEqual(labels(panel), [SOLUTION, 'src'])
+  // The first press on what is open chooses it, and the next one closes it.
+  await pressed(panel, 'side', 'tree', 'item', { item: 's:' })
+  assert.deepEqual(labels(panel), [SOLUTION, 'src'])
+  await pressed(panel, 'side', 'tree', 'item', { item: 's:' })
+  assert.deepEqual(labels(panel), [SOLUTION])
   assert.equal(await panel.close(), 0)
 })
 
@@ -54,13 +62,13 @@ test('only solutions and what is in none are offered to open', async (t) => {
   // One of a solution is reached through it.
   panel.event('side', 'solution', 'choose', { value: 'src/App.csproj' })
   await pressed(panel, 'side', 'solution', 'choose', { value: 'S.slnx' })
-  assert.deepEqual(labels(panel), ['src', 'App', 'Gone', 'Lib'])
+  assert.deepEqual(labels(panel), [SOLUTION, 'src', 'App', 'Gone', 'Lib'])
 })
 
 test('with a single one to open there is nothing to choose', async (t) => {
   const panel = await opened(t, FILES)
   assert.equal(panel.block('side', 'solution'), undefined)
-  assert.deepEqual(panel.views.side.blocks[0], { kind: 'text', text: 'S.slnx', tone: 'muted' })
+  assert.equal(labels(panel)[0], SOLUTION)
 })
 
 test('running comes first, and settings and secondary actions step back', async (t) => {
@@ -226,6 +234,146 @@ test('with Mono a classic program starts, and a site still needs Windows', { ski
   const site = await withMono(t, true, { 'W.csproj': CLASSIC('<ProjectTypeGuids>{349c5851-65df-11da-9384-00065b846f21}</ProjectTypeGuids>') })
   assert.ok(!site.block('side', 'run').enabled)
   assert.match(site.words('side'), /IIS Express/)
+})
+
+const SHOP = {
+  'Shop.slnx': '<Solution><Project Path="src/Api/Api.csproj" /><Project Path="src/Core/Core.csproj" /></Solution>',
+  'src/Api/Api.csproj': `<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+<ItemGroup><PackageReference Include="One" Version="1.0" /><ProjectReference Include="..\\Core\\Core.csproj" /></ItemGroup></Project>`,
+  'src/Api/Program.cs': '',
+  'src/Api/appsettings.json': '{}',
+  'src/Api/appsettings.Development.json': '{}',
+  'src/Api/Properties/launchSettings.json': '{"profiles":{"http":{"commandName":"Project"}}}',
+  'src/Api/Models/Order.cs': '',
+  'src/Api/bin/Debug/x.dll': '',
+  'src/Core/Core.csproj': PROJECT(),
+}
+async function shop(t, language) {
+  const panel = await opened(t, SHOP, language, FEATURES)
+  await panel.until('the header', () => panel.views.header, 10_000)
+  return panel
+}
+const API = 'src/Api/Api.csproj'
+const click = (panel, item) => pressed(panel, 'side', 'tree', 'item', { item })
+/** The ids of the menu of an item, or of one of the header. */
+const menuOf = (panel, id) => {
+  const { items, menus } = panel.block('side', 'tree')
+  return menus[items.find((one) => one.id === id).menu].flat().map((one) => one.id)
+}
+const choose = async (panel, item, entry, holds) => {
+  panel.event('side', 'tree', 'menu', { item, entry })
+  await panel.until(entry, holds, 10_000)
+}
+
+test('the tree is that of Visual Studio, and a file opens in the editor', async (t) => {
+  const panel = await shop(t)
+  assert.equal(panel.views.side.title, 'Solution Explorer')
+  assert.equal(panel.block('side', 'tree').items[0].detail, '2 projects')
+  assert.deepEqual(labels(panel), ["Solution 'Shop'", 'Api', 'Core'])
+  // The one that starts is in bold.
+  assert.deepEqual(panel.block('side', 'tree').items.map(({ strong }) => Boolean(strong)), [false, true, false])
+  await click(panel, `p:${API}`)
+  assert.deepEqual(labels(panel).slice(1, -1), ['Api', 'Dependencies', 'Properties', 'Models', 'appsettings.json', 'Program.cs'])
+  await click(panel, `d:${API}`)
+  assert.deepEqual(labels(panel).slice(2, 7), ['Dependencies', 'Packages', 'One', 'Projects', 'Core'])
+  await click(panel, `d:${API}`)
+  await click(panel, `x:${API}|src/Api/Models`)
+  await click(panel, `y:${API}|src/Api/Models/Order.cs`)
+  await panel.until('the file', () => panel.opened.length)
+  assert.equal(panel.opened[0].path, 'src/Api/Models/Order.cs')
+  await click(panel, `y:${API}|src/Api/appsettings.json`)
+  assert.ok(labels(panel).includes('appsettings.Development.json'))
+  assert.ok(!panel.views.main?.blocks && !panel.views.bottom)
+})
+
+test('each thing has the menu it has in Visual Studio', async (t) => {
+  const panel = await shop(t)
+  assert.deepEqual(menuOf(panel, 's:'), ['build', 'rebuild', 'clean', 'restore', 'nuget', 'project', 'test', 'edit'])
+  assert.deepEqual(menuOf(panel, `p:${API}`), [
+    'build', 'rebuild', 'clean', 'publish', 'add-class', 'add-interface', 'add-controller', 'reference', 'nuget', 'secrets', 'startup', 'run', 'edit',
+  ])
+  await click(panel, `p:${API}`)
+  await click(panel, `d:${API}`)
+  assert.deepEqual(menuOf(panel, `d:${API}`), ['reference', 'nuget'])
+  assert.deepEqual(menuOf(panel, `k:${API}:One`), ['update', 'remove', 'nuget'])
+  assert.deepEqual(menuOf(panel, `r:${API}:src/Core/Core.csproj`), ['remove'])
+  await choose(panel, `p:${API}`, 'nuget', () => panel.views.main?.title === 'NuGet: Api')
+  assert.ok(panel.block('main', 'search') && panel.block('main', 'project').value === API)
+  assert.deepEqual(panel.blocks('main').filter(({ id }) => id?.startsWith('tab-')).map(({ label }) => label), ['Browse', 'Installed', 'Updates'])
+  await choose(panel, `d:${API}`, 'reference', () => panel.views.main?.title === 'Reference Manager - Api')
+  await choose(panel, `p:${API}`, 'edit', () => panel.opened.at(-1)?.path === API)
+  await choose(panel, 's:', 'edit', () => panel.opened.at(-1)?.path === 'Shop.slnx')
+})
+
+test('a class added from a folder goes there and opens', async (t) => {
+  const panel = await shop(t)
+  await click(panel, `p:${API}`)
+  await choose(panel, `x:${API}|src/Api/Models`, 'add-interface', () => panel.views.main?.title === 'Add New Item - Api')
+  assert.equal(panel.block('main', 'kind').value, 'interface')
+  const [name, place] = panel.blocks('main').filter((one) => one.kind === 'input')
+  assert.equal(place.value, 'Models')
+  panel.event('main', 'create-file', 'press', { fields: { [name.id]: 'IOrders', [place.id]: place.value } })
+  await panel.until('the file', () => panel.opened.length, 10_000)
+  assert.equal(panel.opened[0].path, 'src/Api/Models/IOrders.cs')
+  // The form leaves the code in view, and the tree shows the file.
+  assert.ok(!panel.views.main.blocks)
+  assert.ok(panel.block('side', 'tree').items.some(({ label, selected }) => selected && label === 'IOrders.cs'))
+})
+
+test('the header has the menus and what starts, and the side only the tree', async (t) => {
+  const panel = await shop(t)
+  assert.deepEqual(panel.views.side.blocks.map(({ id }) => id), ['tree'])
+  const blocks = panel.views.header.blocks
+  assert.deepEqual(blocks.filter(({ kind }) => kind === 'menu').map(({ label }) => label), ['Project', 'Build', 'Test', 'Tools'])
+  assert.deepEqual(blocks.filter(({ kind }) => kind !== 'menu').map(({ id }) => id), ['configuration', 'run', 'hot'])
+  assert.equal(panel.block('header', 'run').label, 'Api')
+  const before = panel.views.side.revision
+  panel.event('header', 'configuration', 'choose', { value: 'Release' })
+  await panel.until('Release', () => panel.block('header', 'configuration').value === 'Release', 10_000)
+  // What did not change is not sent: it would come over what the user went to.
+  assert.equal(panel.views.side.revision, before)
+  panel.event('header', 'menu-tools', 'menu', { entry: 'errors' })
+  await panel.until('the errors', () => panel.views.bottom?.blocks, 10_000)
+  assert.deepEqual(panel.views.bottom.actions.map(({ label, on }) => [label, on]), [['Error List', true], ['Output', false]])
+  panel.event('bottom', 'below-output', 'press')
+  await panel.until('the output', () => panel.views.bottom.actions[1].on, 10_000)
+  // Closed, it is shown again when it is asked for.
+  panel.event('bottom', '', 'close')
+  const shown = panel.views.bottom.revision
+  panel.event('header', 'menu-tools', 'menu', { entry: 'output' })
+  await panel.until('the output again', () => panel.views.bottom.revision > shown, 10_000)
+  assert.ok(!panel.views.main)
+})
+
+test('a build that fails lists its errors under the code, and each one opens its line', { skip: process.platform === 'win32' }, async (t) => {
+  const tools = folder(t, {
+    dotnet: `#!/bin/sh
+echo "$PWD/src/Api/Program.cs(12,5): error CS0103: The name 'x' does not exist [$PWD/src/Api/Api.csproj]"
+echo "/usr/share/dotnet/Sdk.targets(3,1): warning NU1701: elsewhere"
+exit 1
+`,
+  })
+  chmodSync(join(tools, 'dotnet'), 0o755)
+  const before = process.env.PATH
+  process.env.PATH = `${tools}:${before}`
+  let panel
+  try {
+    panel = await shop(t)
+  } finally {
+    process.env.PATH = before
+  }
+  await choose(panel, 's:', 'build', () => panel.block('bottom', 'errors'))
+  const { items } = panel.block('bottom', 'errors')
+  assert.deepEqual(items.map(({ detail, tone }) => [detail, tone]), [['src/Api/Program.cs:12', 'bad'], ['/usr/share/dotnet/Sdk.targets:3', 'warning']])
+  assert.match(items[0].label, /CS0103 +The name 'x'/)
+  assert.match(panel.views.bottom.title, /1 error, 1 warning · Build: failed/)
+  panel.event('bottom', 'errors', 'item', { item: '0' })
+  await panel.until('the line', () => panel.opened.length, 10_000)
+  assert.deepEqual(panel.opened[0], { type: 'open', path: 'src/Api/Program.cs', line: 12, column: 5 })
+  // One out of the folder cannot be opened, and it says so.
+  panel.event('bottom', 'errors', 'item', { item: '1' })
+  await panel.until('why not', () => panel.notices.some((said) => /outside/.test(said)), 10_000)
+  assert.equal(panel.opened.length, 1)
 })
 
 test('an empty folder offers to create a project, in Spanish too', async (t) => {

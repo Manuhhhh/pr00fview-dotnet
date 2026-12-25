@@ -39,29 +39,41 @@ Some Linux distributions package ASP.NET Core apart from the SDK; web projects n
 | Folder | Adds | Runs a program |
 | --- | --- | --- |
 | `dotnet` | Colors for F#, Visual Basic, project files, `.config` files and solutions; icons; the commands **Run**, **Watch**, **This script**, **Build** and **All tests** for F# and Visual Basic | Only the command you press, in a terminal |
-| `dotnet-solution` | The **.NET** panel | `dotnet` and, the tools of Visual Studio on Windows or `mono` elsewhere, when you press a button |
+| `dotnet-solution` | **Solution Explorer** and what goes with it | `dotnet` and, the tools of Visual Studio on Windows or `mono` elsewhere, when you press a button |
 
 These programs run with your permissions and are not in a sandbox. Building a project can run code of
 that project, so allow the panel only where you trust it.
 
 ## The panel
 
-With several solutions, a list at the top chooses one; projects that are in none of them are there too.
-At the side are the solution as a tree, the configuration, the startup project and its launch profile,
-with **Build**, **Run**, **Test**, **Rebuild**, **Clean** and **Restore**. Press a project to open it and
-see what it references. Over the code are these tabs:
+Each thing is where Visual Studio has it.
 
-| Tab | What it does | .NET Framework |
+- **Solution Explorer**, at the side: the solution, its folders and projects and, in each project, its
+  **Dependencies** and files. Press a file to open it. The startup project stands out. With several solutions, a
+  list at the top chooses one; projects that are in none of them are there too.
+- **Right click** on a solution, project, folder, package or reference for what can be done with it: build,
+  add a class, manage its NuGet packages, set it as startup project, edit its file.
+- **The top bar**: the menus **Project**, **Build**, **Test** and **Tools**, the configuration, the startup project
+  and its launch profile when there are several, and **▶** to start.
+- **Error List** and **Output**, under the code. Press an error to go to its line.
+
+These open over the code:
+
+| Window | What it does | .NET Framework |
 | --- | --- | --- |
-| Output | What the last command printed | Yes |
-| Errors | The errors and warnings of the last build, each one once | Yes |
-| Packages | Searches NuGet and adds or removes packages of the selected project | Only lists them |
-| Updates | Finds newer versions, known vulnerabilities and deprecated packages in the solution, and updates them one by one | No |
-| References | Adds or removes references to other projects of the solution | Only lists them |
-| Secrets | User secrets for development. It shows their names, never their values | No |
+| NuGet: Browse | Searches NuGet and installs packages in the chosen project. `Name@version` installs that version | No |
+| NuGet: Installed | Lists the packages of the project and removes them | Only lists them |
+| NuGet: Updates | Finds newer versions, known vulnerabilities and deprecated packages in the solution, and updates them one by one | No |
+| Reference Manager | Adds or removes references to other projects of the solution | Only lists them |
+| User Secrets | User secrets for development. It shows their names, never their values | No |
 | Publish | Publishes with a profile of the project or to a folder | Web projects, on Windows |
-| New file | Creates a class, an interface or, in a web project, an API controller in C#, with the namespace of its folder. The **+** of a project in the tree opens it. A right click on a folder of the explorer, inside a C# project, creates them right there | No |
-| New project | Creates a project from a template of the SDK and adds it to the solution | No |
+| Add New Item | Creates a class, an interface or, in a web project, an API controller in C#, with the namespace of its folder, and opens it. A right click on a folder of the explorer of Pr00fview creates them too | No |
+| Create a new project | Creates a project from a template of the SDK and adds it to the solution | No |
+
+The top bar, the right click, opening files and what goes under the code need a Pr00fview later than 0.7.0. With an
+earlier one, the panel has the buttons at the side and the output and the errors over the code.
+
+Because it adds to the top bar, the panel starts with the project once you allow it.
 
 On Windows, a solution with any project of .NET Framework in its old format is built with the MSBuild of Visual
 Studio, its packages in `packages.config` are restored, its tests run with `vstest.console` and its web
@@ -91,12 +103,14 @@ images in their `.resx` files do not build with the SDK. Another folder for pack
 
 - Projects are read as text, without evaluating MSBuild: a value that depends on a property or a
   condition is shown as it is written.
-- An error is not a link: the panel says its file and line, but cannot open it.
-- A new file is not opened by itself, for the same reason: the panel says where it is.
+- The tree shows the files of the folder of each project, also those that the project leaves out. It reads
+  them again each time you use it.
+- An error in a file outside the open folder cannot be opened.
+- **▶** starts without debugging: there is no debugger.
 - What you run from the panel cannot read from the keyboard.
 - **Updates** checks packages one project at a time in a solution with projects of .NET Framework, and
   leaves those projects out.
-- Not included: a debugger, the designers of Windows Forms and WPF, ClickOnce and a profiler.
+- Not included: the designers of Windows Forms and WPF, ClickOnce and a profiler.
 
 ## Development
 

@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// The .NET solution panel. At the side, the solution and what to do with it; over the code, the
-// output, the errors and what concerns the selected project. Each message is one line of JSON.
+// The .NET solution panel, with each thing where Visual Studio has it: the Solution Explorer at
+// the side, the menus and what starts in the header, the errors and the output under the code and,
+// over it, NuGet and the forms. Each message is one line of JSON. A Pr00fview that has no header or
+// nothing under the code gets the same at the side and over it.
 import { posix, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { kinds, source, typeName, write } from './code.mjs'
+import { additions, explorer } from './explorer.mjs'
 import { findMono } from './framework.mjs'
 import { flows, obstacle, visualStudio } from './flows.mjs'
 import { foundPackages, problems, secretNames, templates } from './output.mjs'
@@ -34,13 +37,20 @@ const state = {
   profile: '',
   watch: false,
   selected: '',
+  /** The item chosen in the tree, and those closed or opened by the user. */
+  focus: '',
   shut: new Set(),
   spread: new Set(),
+  nodes: new Map(),
+  /** What this Pr00fview can do beyond the first protocol. */
+  features: new Set(),
   /** What runs or ran last. */
   job: null,
   errors: [],
   /** The tab over the code; empty while it is closed. */
   tab: '',
+  /** What is under the code: `errors`, `output` or nothing. */
+  below: '',
   found: null,
   health: null,
   secrets: null,
@@ -52,9 +62,13 @@ const state = {
   own: false,
   /** Changes when the fields of a form have to start empty. */
   form: 0,
+  /** The folder that the form of a file starts with. */
+  place: '',
   turns: 0,
 }
-const revision = { side: 0, main: 0 }
+const revision = { side: 0, main: 0, header: 0, bottom: 0 }
+/** What each place shows, to send only what changes: it would come over what the user went to. */
+const sent = {}
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
 const tr = (es, en) => (state.spanish ? es : en)
@@ -76,14 +90,33 @@ const isSolution = () => /\.slnx?$/i.test(state.open)
 /** Draws a place. `same` is for what changes nothing that an event could refer to: a press on
  * its way when the output grows still counts. */
 function render(place, view, same = false) {
+  const now = JSON.stringify(view)
+  if (state.features.size && sent[place] === now) return
+  sent[place] = now
   if (!same) revision[place] += 1
   send({ type: 'render', place, revision: revision[place], ...view })
 }
 
+/** Leaves a place empty. */
+function clear(place) {
+  if (sent[place] === undefined) return
+  delete sent[place]
+  send({ type: 'render', place })
+}
+
 function draw() {
   side()
+  header()
   main()
+  bottom()
 }
+
+/** Shows `tab` where the errors and the output go. */
+function showBelow(tab) {
+  if (state.features.has('bottom')) state.below = tab
+  else state.tab = tab
+}
+const belowShows = (tab) => (state.features.has('bottom') ? state.below : state.tab) === tab
 
 // ---- The side ----
 
@@ -96,8 +129,14 @@ function status() {
   return [text(`${job.title}: ${tr('terminó bien', 'succeeded')}`, 'good')]
 }
 
+// Said before it is pressed: nothing failed, a tool is missing.
+function obstacles() {
+  const mono = windows || findMono()
+  return (one, what) => (windows || !one ? '' : obstacle(one, mono, tr, what))
+}
+
 function side() {
-  const title = '.NET'
+  const title = tr('Explorador de soluciones', 'Solution Explorer')
   const actions = [
     { id: 'tab-new', label: tr('Proyecto nuevo', 'New project'), icon: 'add' },
   ]
@@ -108,11 +147,32 @@ function side() {
     ]
     return render('side', { title, actions, blocks: [{ kind: 'center', blocks }] })
   }
+  const missing = obstacles()
+  const blocks = state.offered.length > 1 ? [select('solution', '', state.offered, state.open)] : []
+  if (!state.features.has('header')) blocks.push(...controls(missing))
+  const { items, menus, nodes } = explorer({
+    root: state.workspace,
+    title: isSolution() ? state.open : '',
+    projects: state.projects,
+    folders: state.folders,
+    startup: state.startup,
+    focus: state.focus,
+    shut: state.shut,
+    spread: state.spread,
+    busy: busy(),
+    files: state.features.has('open'),
+    missing,
+    tr,
+  })
+  state.nodes = nodes
+  blocks.push({ kind: 'list', id: 'tree', items, menus })
+  render('side', { title, actions, blocks })
+}
+
+/** What the header has, for a Pr00fview without one. */
+function controls(missing) {
   const starts = state.projects.filter(({ runs }) => runs)
   const startup = byPath(state.startup)
-  // Said before it is pressed: nothing failed, a tool is missing.
-  const mono = windows || findMono()
-  const missing = (one, what) => (windows || !one ? '' : obstacle(one, mono, tr, what))
   const tested = state.projects.filter(({ tests }) => tests)
   const untested = tested.length && tested.every((one) => missing(one, 'test')) ? missing(tested[0], 'test') : ''
   const unstarted = missing(startup)
@@ -122,7 +182,6 @@ function side() {
     ? { kind: 'button', id: 'stop', label: tr('Detener', 'Stop'), icon: 'close', primary: true }
     : button('run', tr('Ejecutar', 'Run'), { icon: 'play', primary: !unstarted, ...(unstarted && { enabled: false }) })
   const blocks = [
-    state.offered.length > 1 ? select('solution', '', state.offered, state.open) : text(state.open, 'muted'),
     row('fill', [
       ...(startup || busy() ? [first] : []),
       button('build', tr('Compilar', 'Build'), { primary: (!startup || Boolean(unstarted)) && !busy() }),
@@ -146,25 +205,90 @@ function side() {
       ]),
     )
   }
-  const settings = [
-    select('configuration', tr('Configuración', 'Configuration'), state.configurations, state.configuration),
-  ]
-  if (starts.length) {
-    const options = starts.map(({ path, name }) => ({ value: path, label: name }))
-    settings.push(select('startup', tr('Proyecto de inicio', 'Startup project'), options, state.startup))
-  }
+  const settings = [select('configuration', tr('Configuración', 'Configuration'), state.configurations, state.configuration)]
+  if (starts.length) settings.push(select('startup', tr('Proyecto de inicio', 'Startup project'), starting(starts), state.startup))
   if (startup?.profiles.length > 1) {
     settings.push(select('profile', tr('Perfil de inicio', 'Launch profile'), startup.profiles, state.profile))
   }
   if (startup && !startup.classic) {
     settings.push({ kind: 'toggle', id: 'watch', label: tr('Recarga en caliente', 'Hot reload'), on: state.watch })
   }
+  return [...blocks, row('fields', settings)]
+}
+
+const starting = (starts) => starts.map(({ path, name }) => ({ value: path, label: name }))
+
+// ---- The header ----
+
+/** The menus of Visual Studio that Pr00fview does not have, and what starts and how. */
+function header() {
+  if (!state.features.has('header')) return
+  if (!state.all.length) return clear('header')
+  const missing = obstacles()
+  const one = selected()
+  const entry = (id, label, more = {}) => ({ id, label, enabled: !busy(), ...more })
+  const always = { enabled: true }
+  const menu = (id, label, groups) => ({ kind: 'menu', id, label, menu: groups.map((group) => group.filter(Boolean)).filter(({ length }) => length) })
+  const whole = isSolution() ? tr(' solución', ' Solution') : ''
+  const single = isSolution() && one && !one.missing
+  const blocks = []
+  if (one && !one.missing) {
+    blocks.push(
+      menu('menu-project', tr('Proyecto', 'Project'), [
+        additions(one, tr).map(([id, label]) => entry(id, label, always)),
+        [
+          !one.classic && entry('reference', tr('Agregar referencia de proyecto…', 'Add Project Reference…'), always),
+          entry('nuget', tr('Administrar paquetes NuGet…', 'Manage NuGet Packages…'), always),
+          !one.classic && entry('secrets', tr('Administrar secretos de usuario', 'Manage User Secrets'), always),
+        ],
+        [one.runs && entry('startup', tr('Establecer como proyecto de inicio', 'Set as Startup Project'), always)],
+      ]),
+    )
+  }
   blocks.push(
-    row('fields', settings),
-    { kind: 'heading', text: `${isSolution() ? tr('Proyectos', 'Projects') : tr('Proyecto', 'Project')}${shared() ? ` · ${shared()}` : ''}` },
-    { kind: 'list', id: 'tree', items: tree(missing) },
+    menu('menu-build', tr('Compilar', 'Build'), [
+      [
+        entry('all-build', `${tr('Compilar', 'Build')}${whole}`),
+        entry('all-rebuild', `${tr('Recompilar', 'Rebuild')}${whole}`),
+        entry('all-clean', `${tr('Limpiar', 'Clean')}${whole}`),
+      ],
+      single
+        ? [
+            entry('build', `${tr('Compilar', 'Build')} ${one.name}`),
+            entry('rebuild', `${tr('Recompilar', 'Rebuild')} ${one.name}`),
+            entry('clean', `${tr('Limpiar', 'Clean')} ${one.name}`),
+          ]
+        : [],
+      [one && entry('publish', tr(`Publicar ${one.name}…`, `Publish ${one.name}…`), always)],
+    ]),
+    menu('menu-test', tr('Prueba', 'Test'), [
+      [entry('all-test', tr('Ejecutar todas las pruebas', 'Run All Tests'))],
+      [one?.tests && !missing(one, 'test') && entry('test', tr(`Ejecutar las de ${one.name}`, `Run Tests of ${one.name}`))],
+    ]),
+    menu('menu-tools', tr('Herramientas', 'Tools'), [
+      [
+        entry('all-nuget', tr('Administrar paquetes NuGet para la solución…', 'Manage NuGet Packages for Solution…'), always),
+        entry('all-restore', tr('Restaurar paquetes NuGet', 'Restore NuGet Packages')),
+      ],
+      [entry('errors', tr('Lista de errores', 'Error List'), always), entry('output', tr('Salida', 'Output'), always)],
+    ]),
   )
-  render('side', { title, actions, blocks })
+  const starts = state.projects.filter(({ runs }) => runs)
+  const startup = byPath(state.startup)
+  blocks.push(select('configuration', '', state.configurations, state.configuration))
+  if (starts.length > 1) blocks.push(select('startup', '', starting(starts), state.startup))
+  if (startup?.profiles.length > 1) blocks.push(select('profile', '', startup.profiles, state.profile))
+  if (busy()) blocks.push({ kind: 'button', id: 'stop', label: tr('Detener', 'Stop'), icon: 'close' })
+  else if (startup) {
+    const wrong = missing(startup)
+    blocks.push(button('run', startup.name, { icon: 'play', ...(wrong && { enabled: false }) }))
+    if (!startup.classic) {
+      const label = tr('Recarga en caliente al iniciar', 'Hot Reload on start')
+      blocks.push({ kind: 'button', id: 'hot', label, icon: 'refresh', compact: true, on: state.watch })
+    }
+    if (wrong) blocks.push(text(wrong, 'muted'))
+  }
+  render('header', { blocks })
 }
 
 /** How many errors and warnings there are, without the ones there are none of. */
@@ -178,72 +302,15 @@ function counted() {
   ].join(', ')
 }
 
-/** The framework, when every project has the same: it is said once and not in each row. */
-function shared() {
-  const all = new Set(state.projects.filter(({ missing }) => !missing).map(({ framework }) => framework))
-  return all.size === 1 ? [...all][0] : ''
-}
-
-/** The solution as a tree: its folders, their projects and, in each one, what it depends on. */
-function tree(missing) {
-  const items = []
-  const shown = new Set()
-  const within = (folder) => folder.split('/').map((_, i, all) => all.slice(0, i + 1).join('/'))
-  const order = [...state.projects].sort(
-    (a, b) => folderOf(a).localeCompare(folderOf(b)) || a.name.localeCompare(b.name),
-  )
-  for (const one of order) {
-    const folder = folderOf(one)
-    const parents = folder ? within(folder) : []
-    parents.forEach((path, depth) => {
-      if (shown.has(path) || parents.slice(0, depth).some((above) => state.shut.has(above))) return
-      shown.add(path)
-      items.push({ id: `f:${path}`, label: posix.basename(path), depth, open: !state.shut.has(path), icon: 'folder' })
-    })
-    if (parents.some((path) => state.shut.has(path))) continue
-    items.push(...branch(one, parents.length, missing))
-  }
-  return items.slice(0, MOST_ITEMS)
-}
-
-const folderOf = ({ path }) => state.folders.get(path) ?? ''
-
-function branch(one, depth, missing) {
-  const open = state.spread.has(one.path)
-  const act = (kind, label, icon) => ({ id: `${kind}:${one.path}`, label, icon, enabled: !busy() })
-  const items = [
-    {
-      id: `p:${one.path}`,
-      label: one.name,
-      detail: one.missing ? tr('no se encontró', 'not found') : shared() ? '' : one.framework,
-      depth,
-      open,
-      selected: one.path === state.selected,
-      dim: one.missing,
-      icon: one.tests ? 'check' : one.web ? 'server' : one.runs ? 'console' : 'file',
-      actions: [
-        ...(kinds(one).length ? [{ id: `new:${one.path}`, label: tr('Archivo nuevo', 'New file'), icon: 'add' }] : []),
-        act('build', tr('Compilar', 'Build'), 'check'),
-        ...(one.runs && !missing(one) ? [act('run', tr('Ejecutar', 'Run'), 'play')] : []),
-        ...(one.tests && !missing(one, 'test') ? [act('test', tr('Probar', 'Test'), 'play')] : []),
-      ],
-    },
-  ]
-  if (!open) return items
-  const leaf = (kind, name, detail, icon, dim = false) =>
-    items.push({ id: `${kind}:${one.path}:${name}`, label: name, detail, depth: depth + 1, icon, dim })
-  for (const path of one.references) leaf('r', posix.basename(path).replace(/\.\w+$/, ''), tr('proyecto', 'project'), 'file')
-  for (const { id, version } of one.packages) leaf('k', id, version, 'database')
-  for (const name of one.assemblies) leaf('a', name, tr('ensamblado', 'assembly'), 'file', true)
-  return items
-}
-
 // ---- The main place ----
 
+/** The tabs of the NuGet Package Manager. */
+const NUGET = ['packages', 'installed', 'health']
 const TABS = {
   output: () => tr('Salida', 'Output'),
   errors: () => tr('Errores', 'Errors'),
-  packages: () => tr('Paquetes', 'Packages'),
+  packages: () => (state.features.size ? tr('Examinar', 'Browse') : tr('Paquetes', 'Packages')),
+  installed: () => tr('Instalado', 'Installed'),
   health: () => tr('Actualizaciones', 'Updates'),
   references: () => tr('Referencias', 'References'),
   secrets: () => tr('Secretos', 'Secrets'),
@@ -253,17 +320,65 @@ const TABS = {
 }
 
 function main(same = false) {
-  if (!state.tab) return
-  const views = { output, errors, packages, health, references, secrets, publish, file: newFile, new: create }
-  const tabs = Object.entries(TABS).map(([id, label]) => ({
-    kind: 'button',
-    id: `tab-${id}`,
-    label: label(),
-    on: id === state.tab,
+  if (!state.tab) return clear('main')
+  const views = { output, errors, packages, installed, health, references, secrets, publish, file: newFile, new: create }
+  const alone = state.features.has('bottom')
+  const nuget = NUGET.includes(state.tab)
+  const all = Object.keys(TABS).filter((id) => (alone ? NUGET.includes(id) : id !== 'installed'))
+  const tabs = all.map((id) => ({ kind: 'button', id: `tab-${id}`, label: TABS[id](), on: id === state.tab }))
+  const row = { kind: 'row', layout: 'quiet', blocks: tabs }
+  const name = selected()?.name
+  if (!alone) {
+    const about = ['packages', 'references', 'secrets', 'publish', 'file'].includes(state.tab) && name
+    return render('main', { title: `${about ? `${name}: ` : ''}${TABS[state.tab]()}`, blocks: [row, ...views[state.tab]()] }, same)
+  }
+  const titles = {
+    file: tr(`Agregar nuevo elemento: ${name}`, `Add New Item - ${name}`),
+    new: tr('Crear un proyecto', 'Create a new project'),
+    references: tr(`Administrador de referencias: ${name}`, `Reference Manager - ${name}`),
+    secrets: tr(`Secretos de usuario: ${name}`, `User Secrets - ${name}`),
+    publish: tr(`Publicar: ${name}`, `Publish - ${name}`),
+  }
+  const whole = tr('NuGet: Solución', 'NuGet - Solution')
+  const title = nuget ? (state.tab === 'health' ? whole : `NuGet: ${name}`) : titles[state.tab]
+  render('main', { title, blocks: [...(nuget ? [row] : []), ...views[state.tab]()] })
+}
+
+// ---- Under the code ----
+
+function bottom() {
+  if (!state.features.has('bottom')) return
+  if (!state.below) return clear('bottom')
+  const tab = (id, label, icon) => ({ id: `below-${id}`, label, icon, on: state.below === id })
+  const actions = [
+    tab('errors', `${tr('Lista de errores', 'Error List')}${state.errors.length ? ` (${state.errors.length})` : ''}`, 'check'),
+    tab('output', tr('Salida', 'Output'), 'console'),
+    ...(busy() ? [{ id: 'stop', label: tr('Detener', 'Stop'), icon: 'close', compact: true }] : []),
+  ]
+  const said = status()[0]?.text ?? ''
+  const count = state.below === 'errors' && counted()
+  const blocks = state.below === 'errors' ? errorList() : [printed()]
+  // What grows does not change what a press refers to.
+  render('bottom', { title: count ? `${count} · ${said}` : said, actions, blocks }, state.below === 'output' && busy())
+}
+
+const inWorkspace = (path) => Boolean(path) && !/^(?:\/|[A-Za-z]:|\.\.(?:\/|$))/.test(path)
+
+function errorList() {
+  if (!state.errors.length) return [text(tr('Sin errores ni advertencias.', 'No errors or warnings.'), 'muted')]
+  const items = state.errors.slice(0, MOST_ERRORS).map(({ error, code, message, path, line }, at) => ({
+    id: String(at),
+    label: `${code}  ${message}`,
+    detail: line ? `${path}:${line}` : path,
+    icon: error ? 'close' : 'view',
+    tone: error ? 'bad' : 'warning',
   }))
-  const about = ['packages', 'references', 'secrets', 'publish', 'file'].includes(state.tab)
-  const name = about && selected() ? `${selected().name}: ` : ''
-  render('main', { title: `${name}${TABS[state.tab]()}`, blocks: [{ kind: 'row', layout: 'quiet', blocks: tabs }, ...views[state.tab]()] }, same)
+  return [{ kind: 'list', id: 'errors', items }]
+}
+
+function printed() {
+  const said = spoken()
+  return said ? { kind: 'text', text: said, code: true } : text(tr('Todavía no hay salida.', 'No output yet.'), 'muted')
 }
 
 /** The blocks of a tab about one project, or what is missing to show it. */
@@ -283,8 +398,11 @@ const classicOnly = () =>
     'muted',
   )
 
+/** What was printed, with the paths from the project. */
+const spoken = () => (state.job?.output.trim() ?? '').replaceAll(`${state.workspace}${sep}`, '')
+
 function output() {
-  const said = (state.job?.output.trim() ?? '').replaceAll(`${state.workspace}${sep}`, '')
+  const said = spoken()
   const code = (words) => ({ kind: 'text', text: words, code: true })
   if (!said) return [...status(), text(tr('Todavía no hay salida.', 'No output yet.'), 'muted')]
   // A long text is shown from its start, and what matters is usually at its end.
@@ -314,7 +432,14 @@ function errors() {
   ]
 }
 
-function packages() {
+/** Which project NuGet is about, when there are several. */
+function projectChoice() {
+  const all = state.projects.filter(({ missing }) => !missing)
+  if (!state.features.size || all.length < 2) return []
+  return [select('project', tr('Proyecto', 'Project'), starting(all), state.selected)]
+}
+
+function installed() {
   return about((one) => {
     const listed = one.packages.map(({ id, version }) => ({
       id: `k:${id}`,
@@ -333,12 +458,22 @@ function packages() {
             },
           ],
     }))
-    const installed = [
-      { kind: 'heading', text: tr('Instalados', 'Installed') },
+    return [
+      ...(one.classic ? [classicOnly()] : []),
+      ...projectChoice(),
+      ...(state.features.size ? [] : [{ kind: 'heading', text: tr('Instalados', 'Installed') }]),
       listed.length ? { kind: 'list', id: 'installed', items: listed } : text(tr('Ninguno.', 'None.'), 'muted'),
     ]
-    if (one.classic) return [classicOnly(), ...installed]
+  })
+}
+
+function packages() {
+  // Without tabs of its own, what is installed goes below what is found.
+  const rest = state.features.size ? [] : installed()
+  return about((one) => {
+    if (one.classic) return state.features.size ? [classicOnly(), ...projectChoice()] : rest
     const blocks = [
+      ...projectChoice(),
       {
         kind: 'input',
         id: 'search',
@@ -349,22 +484,26 @@ function packages() {
         kind: 'row',
         blocks: [
           button('search-now', tr('Buscar', 'Search'), { primary: true }),
-          button('add-now', tr('Agregar ese', 'Add that one')),
+          button('add-now', tr('Instalar ese', 'Install that one')),
         ],
       },
     ]
     if (state.found) {
-      const items = state.found.map(({ id, version, downloads }) => ({
-        id: `n:${id}`,
-        label: id,
-        detail: `${version} · ${downloads.toLocaleString(tr('es', 'en'))} ${tr('descargas', 'downloads')}`,
-        icon: 'database',
-        actions: [{ id: `add:${id}`, label: tr('Agregar', 'Add'), icon: 'add', enabled: !busy() }],
-      }))
+      const has = new Set(one.packages.map(({ id }) => id.toLowerCase()))
+      const items = state.found.map(({ id, version, downloads }) => {
+        const there = has.has(id.toLowerCase())
+        return {
+          id: `n:${id}`,
+          label: id,
+          detail: `${there ? `${tr('instalado', 'installed')} · ` : ''}${version} · ${downloads.toLocaleString(tr('es', 'en'))} ${tr('descargas', 'downloads')}`,
+          icon: 'database',
+          actions: [{ id: `add:${id}`, label: there ? tr('Actualizar', 'Update') : tr('Instalar', 'Install'), icon: 'add', enabled: !busy() }],
+        }
+      })
       blocks.push({ kind: 'heading', text: tr('Resultados', 'Results') })
       blocks.push(items.length ? { kind: 'list', id: 'found', items } : text(tr('Nada con ese nombre.', 'Nothing with that name.'), 'muted'))
     }
-    return [...blocks, ...installed]
+    return [...blocks, ...rest]
   })
 }
 
@@ -474,7 +613,7 @@ function publish() {
     blocks.push(
       { kind: 'input', id: 'folder', label: tr('Carpeta', 'Folder'), value: '', placeholder: tr('La de siempre, dentro de bin', 'The usual one, inside bin') },
       { kind: 'row', blocks: [button('publish', tr('Publicar', 'Publish'), { primary: true })] },
-      text(tr(`Usa la configuración elegida al costado: ${state.configuration}.`, `It uses the configuration chosen at the side: ${state.configuration}.`), 'muted'),
+      text(tr(`Usa la configuración elegida: ${state.configuration}.`, `It uses the chosen configuration: ${state.configuration}.`), 'muted'),
     )
     return blocks
   })
@@ -508,6 +647,7 @@ function newFile() {
         kind: 'input',
         id: `file-place-${state.form}`,
         label: tr('Carpeta dentro del proyecto', 'Folder inside the project'),
+        value: state.place,
         placeholder: usual(kind) || tr('La del proyecto', 'That of the project'),
       },
       { kind: 'row', blocks: [button('create-file', tr('Crear', 'Create'), { primary: true })] },
@@ -551,10 +691,12 @@ function create() {
 // Output comes in many small parts; it is drawn a few times per second.
 let waiting = null
 function drawOutput() {
-  if (state.tab !== 'output') return
+  if (!belowShows('output')) return
   waiting ??= setTimeout(() => {
     waiting = null
-    if (state.tab === 'output') main(true)
+    if (!belowShows('output')) return
+    if (state.below) bottom()
+    else main(true)
   }, 200)
 }
 
@@ -594,7 +736,7 @@ async function run(title, work, { show = true, builds = false, then = () => {} }
   if (busy()) return
   const job = { title, output: '', read: '', child: null, running: true, stopped: false, failed: false }
   state.job = job
-  if (show) state.tab = 'output'
+  if (show) showBelow('output')
   draw()
   try {
     const result = await work()
@@ -610,7 +752,7 @@ async function run(title, work, { show = true, builds = false, then = () => {} }
   job.running = false
   if (builds) {
     state.errors = problems(job.read, state.workspace)
-    if (job.failed && state.tab === 'output' && state.errors.some(({ error }) => error)) state.tab = 'errors'
+    if (job.failed && belowShows('output') && state.errors.some(({ error }) => error)) showBelow('errors')
   }
   load()
   draw()
@@ -631,6 +773,7 @@ const TITLES = {
 }
 
 function act(what, path = state.open) {
+  if (busy()) return
   const { configuration } = state
   const on = target(path)
   const title = `${TITLES[what]()} ${path === state.open ? '' : byPath(path).name}`.trim()
@@ -674,7 +817,7 @@ function look() {
 }
 
 function pick(path) {
-  if (path !== state.selected) state.secrets = null
+  if (path !== state.selected) Object.assign(state, { secrets: null, place: '' })
   state.selected = path
 }
 
@@ -688,10 +831,26 @@ function readSecrets() {
 }
 
 function go(tab) {
+  if (state.features.has('bottom') && ['output', 'errors'].includes(tab)) return goBelow(tab)
   state.tab = tab
+  // Asked for, it comes over the code again even if it is as it was.
+  delete sent.main
   draw()
   readSecrets()
   if (tab === 'new' && !state.templates) listTemplates()
+}
+
+function goBelow(tab) {
+  state.below = tab
+  delete sent.bottom
+  draw()
+}
+
+/** Shows a file of the project in the editor. */
+function openFile(path, line, column) {
+  if (!state.features.has('open')) return
+  if (!inWorkspace(path)) return notice(tr(`${path} está fuera de la carpeta abierta.`, `${path} is outside the open folder.`))
+  send({ type: 'open', path, ...(line && { line, column: Math.max(column, 1) }) })
 }
 
 function pickTemplate(id) {
@@ -749,6 +908,14 @@ function within(words, usual) {
   return place === null || /^\.\.(?:\/|$)/.test(inside) || posix.isAbsolute(inside) || /^[A-Za-z]:/.test(inside) ? null : inside
 }
 
+/** Opens in the tree what is above a file of a project, and chooses it. */
+function reveal(one, path) {
+  state.spread.add(`p:${one.path}`)
+  const home = posix.dirname(one.path)
+  for (let at = posix.dirname(path); at !== home && at !== '.'; at = posix.dirname(at)) state.spread.add(`x:${one.path}|${at}`)
+  state.focus = `y:${one.path}|${path}`
+}
+
 function makeFile(fields) {
   const one = selected()
   if (!one || !kinds(one).length) return
@@ -764,8 +931,11 @@ function makeFile(fields) {
     if (error.code === 'EEXIST') return notice(tr(`${file.path} ya existe.`, `${file.path} already exists.`))
     return notice(tr(`No se pudo crear ${file.path}: ${error.message}`, `${file.path} could not be created: ${error.message}`))
   }
-  state.form += 1
+  Object.assign(state, { form: state.form + 1, place: '' })
+  reveal(one, file.path)
+  if (state.features.has('open')) state.tab = ''
   draw()
+  openFile(file.path)
   notice(tr(`Se creó ${file.path}.`, `Created ${file.path}.`))
 }
 
@@ -789,6 +959,7 @@ function makeHere({ id: kind, revision, folder: place = '', name: written = '' }
     return answer(tr(`No se pudo crear ${file.path}: ${error.message}`, `${file.path} could not be created: ${error.message}`))
   }
   send({ type: 'created', revision, path: file.path })
+  if (state.projects.some((other) => other.path === path)) side()
 }
 
 function makeProject(fields) {
@@ -852,6 +1023,11 @@ function press(id, fields) {
     return tab in TABS ? go(tab) : undefined
   }
   if (id === 'start-new') return go('new')
+  if (id === 'hot') {
+    state.watch = !state.watch
+    return header()
+  }
+  if (id === 'below-errors' || id === 'below-output') return goBelow(id.slice(6))
   const home = after(id, 'new')
   if (home !== null) {
     if (!byPath(home)) return
@@ -898,10 +1074,7 @@ function press(id, fields) {
   const add = after(id, 'add')
   if (add !== null) return addPackage(add)
   const remove = after(id, 'remove')
-  if (remove !== null) {
-    state.health = null
-    return run(`${tr('Quitar', 'Remove')} ${remove}`, () => does.removePackage(one.path, remove), { show: false })
-  }
+  if (remove !== null) return removePackage(one, remove)
   if (id === 'start-secrets') return run(tr('Activar los secretos', 'Turn on the secrets'), () => does.startSecrets(one.path), { show: false, then: () => (state.secrets = []) })
   if (id === 'keep-secret') return keepSecret(fields)
   const forget = after(id, 'forget')
@@ -921,13 +1094,14 @@ function press(id, fields) {
 function choose(id, value) {
   if (id === 'solution' && state.offered.includes(value)) {
     state.open = value
-    Object.assign(state, { selected: '', startup: '', health: null, secrets: null })
+    Object.assign(state, { selected: '', startup: '', focus: '', health: null, secrets: null })
     load()
   } else if (id === 'configuration' && state.configurations.includes(value)) state.configuration = value
   else if (id === 'startup' && byPath(value)) {
     state.startup = value
     state.profile = byPath(value).profiles[0] ?? ''
   } else if (id === 'profile') state.profile = value
+  else if (id === 'project' && byPath(value)) pick(value)
   else if (id === 'kind' && value in KINDS) state.kind = value
   else if (id === 'template') {
     pickTemplate(value)
@@ -936,20 +1110,68 @@ function choose(id, value) {
   draw()
 }
 
+/** What starts open, and closes; the rest starts closed. */
+const OPEN = new Set(['solution', 'folder', 'group'])
+
 function item(id) {
-  const shut = after(id, 'f')
-  if (shut !== null) {
-    if (!state.shut.delete(shut)) state.shut.add(shut)
-    return side()
+  const node = state.nodes.get(id)
+  if (!node) return
+  const fresh = state.focus !== id
+  state.focus = id
+  if (node.one) pick(node.one.path)
+  const set = OPEN.has(node.kind) ? state.shut : state.spread
+  // The first press chooses what is already open; the next ones close and open it.
+  const opened = OPEN.has(node.kind) ? !set.has(id) : set.has(id)
+  if (!opened || !fresh || node.kind === 'folder' || node.kind === 'directory') {
+    if (!set.delete(id)) set.add(id)
   }
-  const path = after(id, 'p')
-  if (!byPath(path)) return
-  // The first press selects and opens it; the next ones close and open it.
-  if (path !== state.selected || !state.spread.has(path)) state.spread.add(path)
-  else state.spread.delete(path)
-  pick(path)
+  // A window about the project follows the choice, but nothing comes over a file just opened.
+  if (node.kind === 'file') {
+    side()
+    header()
+    return openFile(node.path)
+  }
   draw()
   readSecrets()
+}
+
+/** An entry of a menu: that of an item of the tree or, without one, of the header. */
+function command(entry, node) {
+  const whole = entry.startsWith('all-') ? entry.slice(4) : null
+  if (entry === 'errors' || entry === 'output') return goBelow(entry)
+  const one = node ? node.one : whole === null ? selected() : undefined
+  const what = whole ?? entry
+  if (what === 'project') return go('new')
+  if (!one) {
+    if (what === 'nuget') return go('health')
+    if (what === 'edit') return openFile(state.open)
+    return what in TITLES && what !== 'run' ? act(what) : undefined
+  }
+  pick(one.path)
+  if (node) state.focus = [...state.nodes].find(([, other]) => other === node)?.[0] ?? state.focus
+  if (node?.kind === 'package' && !busy()) {
+    if (what === 'remove') return removePackage(one, node.name)
+    if (what === 'update') return addPackage(node.name)
+  }
+  if (node?.kind === 'reference' && what === 'remove' && !busy()) {
+    return run(tr('Cambiar las referencias', 'Change the references'), () => does.removeReference(one.path, node.name), { show: false })
+  }
+  const kind = /^add-(\w+)$/.exec(what)?.[1]
+  if (kind) {
+    const place = node?.kind === 'directory' ? posix.relative(posix.dirname(one.path), node.path) : ''
+    Object.assign(state, { kind, place, form: state.form + 1 })
+    return go('file')
+  }
+  const windows = { nuget: 'packages', reference: 'references', secrets: 'secrets', publish: 'publish' }
+  if (Object.hasOwn(windows, what)) return go(windows[what])
+  if (what === 'edit') return openFile(one.path)
+  if (what === 'startup') return choose('startup', one.path)
+  if (['build', 'rebuild', 'clean', 'run', 'test'].includes(what)) return act(what, one.path)
+}
+
+function removePackage(one, id) {
+  state.health = null
+  return run(`${tr('Quitar', 'Remove')} ${id}`, () => does.removePackage(one.path, id), { show: false })
 }
 
 function turn(id, value) {
@@ -964,15 +1186,25 @@ function turn(id, value) {
   run(tr('Cambiar las referencias', 'Change the references'), () => change(one.path, to), { show: false })
 }
 
-function on({ place, id = '', action, value, item: chosen, fields = {} }) {
+function on({ place, id = '', action, value, item: chosen, entry, fields = {} }) {
   if (action === 'close') {
     if (place === 'main') state.tab = ''
+    if (place === 'bottom') state.below = ''
+    delete sent[place]
     return
   }
   if (action === 'press') return press(id, fields)
   if (action === 'choose') return choose(id, value)
   if (action === 'turn') return turn(id, value)
   if (action === 'item' && id === 'tree') return item(chosen)
+  if (action === 'item' && id === 'errors') {
+    const { path, line, column } = state.errors[Number(chosen)] ?? {}
+    return path && openFile(path, line, column)
+  }
+  if (action === 'menu') {
+    const node = chosen === undefined ? undefined : state.nodes.get(chosen)
+    return chosen === undefined || node ? command(entry, node) : undefined
+  }
   if (action === 'submit') {
     if (busy()) return
     if (id === 'search') return searchPackages(fields.search ?? '')
@@ -996,8 +1228,9 @@ createInterface({ input: process.stdin })
       state.workspace = message.workspace
       state.spanish = message.language === 'es'
       does = flows({ root: state.workspace, step, tools, say: tr })
+      state.features = new Set(message.features ?? [])
       look()
-      side()
+      draw()
     } else if (message.type === 'event') {
       if (message.action === 'create') return makeHere(message)
       // An event about a view that is no longer there says nothing about this one.

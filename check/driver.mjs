@@ -11,9 +11,11 @@ export class Panel {
   notices = []
   /** What was answered to each file asked for from the explorer. */
   created = []
+  /** The files it opened in the editor. */
+  opened = []
   #changed = () => {}
 
-  constructor(workspace, language = 'en') {
+  constructor(workspace, language = 'en', features) {
     this.child = spawn(process.execPath, [program], { cwd: workspace, stdio: ['pipe', 'pipe', 'inherit'] })
     this.ended = new Promise((done) => this.child.on('exit', done))
     createInterface({ input: this.child.stdout }).on('line', (line) => {
@@ -21,10 +23,11 @@ export class Panel {
       const message = JSON.parse(line)
       if (message.type === 'notice') this.notices.push(message.text)
       else if (message.type === 'created') this.created.push(message)
+      else if (message.type === 'open') this.opened.push(message)
       else this.views[message.place] = message
       this.#changed()
     })
-    this.tell({ protocol: 1, type: 'open', workspace, language })
+    this.tell({ protocol: 1, type: 'open', workspace, language, features })
   }
 
   tell(message) {

@@ -10,6 +10,7 @@
     [[4, 10], [9, 10]],
     [[9, 8], [14, 8], [14, 14], [9, 14], [9, 8]]
   ],
+  "header": true,
   "creates": [
     { "id": "class", "label": "New class", "label_es": "Nueva clase", "beside": [".csproj"] },
     { "id": "interface", "label": "New interface", "label_es": "Nueva interfaz", "beside": [".csproj"] },
