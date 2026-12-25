@@ -19,7 +19,9 @@ async function opened(t, files, language) {
     panel.child.kill()
     await panel.ended
   })
-  const panel = new Panel(typeof files === 'string' ? files : folder(t, files), language)
+  // Made after the hook above: Windows does not remove the folder of a program that is running.
+  const root = folder(t, files)
+  const panel = Object.assign(new Panel(root, language), { root })
   await panel.until('the side', () => panel.views.side, 10_000)
   return panel
 }
@@ -63,8 +65,8 @@ const SDK = (sdk, framework, more = '') =>
 
 /** Opens the form of a project and gives what creates a file with it and what it says. */
 async function form(t, files, path) {
-  const root = folder(t, files)
-  const panel = await opened(t, root)
+  const panel = await opened(t, files)
+  const { root } = panel
   await pressed(panel, 'side', `new:${path}`, 'press')
   await panel.until('the form', () => panel.views.main)
   const create = async (kind, name, place = '') => {
