@@ -2,6 +2,7 @@
 // step gives what it printed and throws when it fails. Paths are relative to the workspace.
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { join, posix, resolve } from 'node:path'
+import { prepare, SDK_ARGS, testRunner } from './framework.mjs'
 import { packageHealth, json } from './output.mjs'
 
 const dotnet = 'dotnet'
@@ -24,8 +25,25 @@ export async function visualStudio(step, env = process.env) {
   }
 }
 
-/** The flows for a workspace. `tools` are those of `visualStudio`; `say` puts a sentence in the
- * language of the user. */
+/** What keeps a project from starting, or its tests from running, where there is no Visual Studio;
+ * nothing when it can. */
+export function obstacle(project, mono, say, what = 'run') {
+  if (!project.classic) return ''
+  if (what === 'run' && project.web) {
+    return say(
+      `${project.name} es un sitio de .NET Framework: ejecutarlo necesita Windows con IIS Express. Acá se puede compilar.`,
+      `${project.name} is a site of .NET Framework: running it needs Windows with IIS Express. It can be built here.`,
+    )
+  }
+  if (mono) return ''
+  return say(
+    `${project.name} es de .NET Framework: para ejecutarlo o probarlo acá, instalá Mono. Compilar no lo necesita.`,
+    `${project.name} is of .NET Framework: to run or test it here, install Mono. Building does not need it.`,
+  )
+}
+
+/** The flows for a workspace. `tools` are those of `visualStudio` or, on other systems,
+ * `{sdk: true, mono}`; `say` puts a sentence in the language of the user. */
 export function flows({ root, step, tools, say }) {
   const need = async (name) => {
     const found = (await tools())[name]
@@ -42,19 +60,36 @@ export function flows({ root, step, tools, say }) {
   }
   /** Old packages are looked for beside the solution, also when only a project is built. */
   const beside = (target) => `${resolve(root, posix.dirname(target.solution))}${process.platform === 'win32' ? '\\' : '/'}`
-  const msbuild = async (target, goals, more = [], options) =>
-    step(
-      await need('msbuild'),
-      [target.path, `-t:${goals}`, `-p:SolutionDir=${beside(target)}`, '-nologo', '-m', '-nr:false', '-v:minimal', ...more],
+  const elsewhere = async () => (await tools()).sdk
+  /** MSBuild with its first arguments. */
+  const builder = async () => ((await elsewhere()) ? [dotnet, 'msbuild', ...SDK_ARGS] : [await need('msbuild')])
+  const msbuild = async (target, goals, more = [], options) => {
+    const [program, ...first] = await builder()
+    return step(
+      program,
+      [...first, target.path, `-t:${goals}`, `-p:SolutionDir=${beside(target)}`, '-nologo', '-m', '-nr:false', '-v:minimal', ...more],
       options,
     )
-  const restoreClassic = (target) => msbuild(target, 'Restore', ['-p:RestorePackagesConfig=true'])
+  }
+  /** Gets what the build needs, and gives the arguments with which it finds it. */
+  async function restoreClassic(target) {
+    if (!(await elsewhere())) {
+      await msbuild(target, 'Restore', ['-p:RestorePackagesConfig=true'])
+      return []
+    }
+    const paths = target.path === target.solution ? target.projects.map(({ path }) => path) : [target.path]
+    const more = await prepare({ root, step, say, solution: target.solution, paths })
+    // Only the modern ones have something left to restore.
+    if (target.projects.some(({ classic }) => !classic)) await msbuild(target, 'Restore')
+    return more
+  }
   const chosen = (configuration) => ['-c', configuration]
 
   /** The program or library that a classic project builds. */
   async function builtBy(target, project, configuration) {
     const args = [project.path, '-getProperty:TargetPath', `-p:Configuration=${configuration}`]
-    const said = await step(await need('msbuild'), [...args, `-p:SolutionDir=${beside(target)}`, '-nologo'], { quiet: true })
+    const [program, ...first] = await builder()
+    const said = await step(program, [...first, ...args, `-p:SolutionDir=${beside(target)}`, '-nologo'], { quiet: true })
     return said.trim()
   }
 
@@ -63,8 +98,17 @@ export function flows({ root, step, tools, say }) {
     if (!target.classic) {
       return step(dotnet, ['build', target.path, ...chosen(configuration), ...(again ? ['--no-incremental'] : [])])
     }
-    await restoreClassic(target)
-    return msbuild(target, again ? 'Rebuild' : 'Build', [`-p:Configuration=${configuration}`])
+    const more = await restoreClassic(target)
+    return msbuild(target, again ? 'Rebuild' : 'Build', [`-p:Configuration=${configuration}`, ...more])
+  }
+
+  async function classicTests(target, project, built) {
+    const args = [...built, '/Logger:console;verbosity=normal']
+    const { sdk, mono } = await tools()
+    if (!sdk) return [await need('vstest'), args]
+    const missing = obstacle(project, mono, say, 'test')
+    if (missing) throw new Error(missing)
+    return [mono, [await testRunner(step, beside(target)), ...args]]
   }
 
   return {
@@ -84,9 +128,11 @@ export function flows({ root, step, tools, say }) {
       // One that fails does not keep the others from running.
       const failed = []
       const all = tests.filter(({ classic }) => !classic).map(({ path }) => [dotnet, ['test', path, ...chosen(configuration)]])
-      if (old.length) all.push([await need('vstest'), [...old, '/Logger:console;verbosity=normal']])
-      for (const [program, args] of all) {
+      const classic = tests.find((project) => project.classic)
+      if (classic) all.push(null)
+      for (const one of all) {
         try {
+          const [program, args] = one ?? (await classicTests(target, classic, old))
           await step(program, args)
         } catch (error) {
           if (error.stopped) throw error
@@ -103,8 +149,14 @@ export function flows({ root, step, tools, say }) {
         if (watch) return step(dotnet, ['watch', '--non-interactive', '--project', project.path, 'run', ...more])
         return step(dotnet, ['run', '--project', project.path, ...more])
       }
-      await build({ ...target, path: project.path }, configuration)
-      if (!project.web) return step(await builtBy(target, project, configuration), [])
+      const { sdk, mono } = await tools()
+      const missing = sdk && obstacle(project, mono, say)
+      if (missing) throw new Error(missing)
+      await build({ ...target, path: project.path, projects: [project] }, configuration)
+      if (!project.web) {
+        const program = await builtBy(target, project, configuration)
+        return sdk ? step(mono, [program]) : step(program, [])
+      }
       // IIS finds nothing below a short name, such as `C:\Users\SOMEON~1`.
       const folder = realpathSync.native(resolve(root, posix.dirname(project.path)))
       return step(await need('iis'), [`/path:${folder}`, `/port:${project.port || '8080'}`, '/systray:false'])
@@ -112,6 +164,9 @@ export function flows({ root, step, tools, say }) {
 
     async publish(target, project, configuration, { profile = '', runtime = '', own = false, single = false, folder = '' }) {
       if (project.classic) {
+        if (await elsewhere()) {
+          throw new Error(say('Publicar proyectos de .NET Framework necesita Windows con Visual Studio.', 'Publishing projects of .NET Framework needs Windows with Visual Studio.'))
+        }
         const own_folder = resolve(root, folder || posix.join(posix.dirname(project.path), 'bin', 'publish'))
         const place = profile
           ? [`-p:PublishProfile=${profile}`]

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Panel } from '../check/driver.mjs'
@@ -132,16 +132,45 @@ test('only modern C# projects offer new files', async (t) => {
   assert.ok(!panel.block('main', 'kind'))
 })
 
-test('classic projects say they need Visual Studio, and only show their packages', { skip: process.platform === 'win32' }, async (t) => {
-  const panel = await opened(t, {
-    'O.csproj': '<Project ToolsVersion="15.0"><PropertyGroup><OutputType>Exe</OutputType><TargetFrameworkVersion>v4.8</TargetFrameworkVersion></PropertyGroup></Project>',
-    'packages.config': '<packages><package id="Old" version="2.0" /></packages>',
+const CLASSIC = (more = '') =>
+  `<Project ToolsVersion="15.0"><PropertyGroup><OutputType>Exe</OutputType><TargetFrameworkVersion>v4.8</TargetFrameworkVersion>${more}</PropertyGroup></Project>`
+
+/** Opens a folder with Mono, which does nothing, or without it. */
+async function withMono(t, mono, files) {
+  const tools = folder(t, { mono: '#!/bin/sh\n' })
+  chmodSync(join(tools, 'mono'), 0o755)
+  const before = process.env.PATH
+  const clean = before.split(':').filter((one) => !existsSync(join(one, 'mono'))).join(':')
+  process.env.PATH = mono ? `${tools}:${clean}` : clean
+  try {
+    return await opened(t, files)
+  } finally {
+    process.env.PATH = before
+  }
+}
+
+test('without Mono a classic project can be built, and says why it cannot start', { skip: process.platform === 'win32' }, async (t) => {
+  const panel = await withMono(t, false, {
+    'O.csproj': CLASSIC(),
+    'packages.config': '<packages><package id="NUnit" version="3.14.0" /></packages>',
   })
-  assert.equal(await panel.press('side', 'build'), 'failed')
-  assert.match(await panel.output(), /need Windows with Visual Studio/)
+  assert.ok(panel.block('side', 'build').enabled)
+  assert.ok(!panel.block('side', 'test').enabled)
+  assert.match(panel.words('side'), /install Mono/)
+  assert.ok(!panel.words('side').includes('test:O.csproj') && panel.words('side').includes('build:O.csproj'))
   await panel.show('packages')
   assert.ok(!panel.block('main', 'search'))
   assert.deepEqual(panel.block('main', 'installed').items[0].actions, [])
+  await panel.show('publish')
+  assert.match(panel.words('main'), /needs Windows with Visual Studio/)
+})
+
+test('with Mono a classic program starts, and a site still needs Windows', { skip: process.platform === 'win32' }, async (t) => {
+  const program = await withMono(t, true, { 'O.csproj': CLASSIC() })
+  assert.ok(program.block('side', 'run').enabled && !program.words('side').includes('Mono'))
+  const site = await withMono(t, true, { 'W.csproj': CLASSIC('<ProjectTypeGuids>{349c5851-65df-11da-9384-00065b846f21}</ProjectTypeGuids>') })
+  assert.ok(!site.block('side', 'run').enabled)
+  assert.match(site.words('side'), /IIS Express/)
 })
 
 test('an empty folder offers to create a project, in Spanish too', async (t) => {
@@ -155,4 +184,9 @@ test('the icon is one that Pr00fview takes', async () => {
     assert.ok(line.length > 1)
     assert.ok(line.flat().every((at) => Number.isInteger(at) && at >= 0 && at <= 16))
   }
+})
+
+test('its folder has only files, or Pr00fview would not install it', () => {
+  const inside = readdirSync(new URL('../dotnet-solution', import.meta.url), { withFileTypes: true })
+  assert.ok(inside.every((one) => one.isFile()))
 })

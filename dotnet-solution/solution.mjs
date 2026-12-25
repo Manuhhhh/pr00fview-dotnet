@@ -8,6 +8,7 @@ const DEPTH = 8
 const MOST = 500
 const PROJECT = /\.(?:cs|fs|vb)proj$/i
 const WEB_PROJECT = '349c5851-65df-11da-9384-00065b846f21'
+const WPF_PROJECT = '{60dc8134-eba5-43b8-bcc9-bb4bc16c2548}'
 
 /** The text of a file without its mark of UTF-8, or empty when it cannot be read. */
 export function read(file) {
@@ -160,8 +161,17 @@ function published(folder) {
   return []
 }
 
-/** What a project declares. `classic` is one of .NET Framework in its old format, which only the
- * MSBuild of Visual Studio builds. */
+/** The packages that a project of the old format lists in `packages.config`. */
+export function oldPackages(root, path) {
+  const listed = uncommented(read(join(root, posix.dirname(path), 'packages.config')))
+  return items(listed, 'package').flatMap(({ tag }) => {
+    const id = attribute(tag, 'id')
+    return id ? [{ id, version: attribute(tag, 'version') ?? '' }] : []
+  })
+}
+
+/** What a project declares. `classic` is one of .NET Framework in its old format, for which the
+ * SDK alone is not enough. */
 export function project(root, path) {
   const folder = posix.dirname(path)
   const xml = uncommented(read(join(root, path)))
@@ -183,11 +193,7 @@ export function project(root, path) {
     const version = attribute(tag, 'VersionOverride') ?? attribute(tag, 'Version') ?? property(body, 'Version')
     return [{ id, version: version || central.get(id.toLowerCase()) || '' }]
   })
-  const listed = uncommented(read(join(root, folder, 'packages.config')))
-  for (const { tag } of items(listed, 'package')) {
-    const id = attribute(tag, 'id')
-    if (id) packages.push({ id, version: attribute(tag, 'version') ?? '' })
-  }
+  packages.push(...oldPackages(root, path))
 
   const assemblies = items(xml, 'Reference').flatMap(({ tag }) => attribute(tag, 'Include')?.split(',')[0] ?? [])
   const named = [...packages.map(({ id }) => id), ...assemblies, sdk ?? ''].join('\n')
@@ -206,6 +212,7 @@ export function project(root, path) {
     framework: classic ? `.NET Framework ${written.replace(/^v/, '')}`.trim() : written.replace(/;/g, ', '),
     many: !classic && !value('TargetFramework') && value('TargetFrameworks').includes(';'),
     web,
+    wpf: classic && value('ProjectTypeGuids').toLowerCase().includes(WPF_PROJECT),
     /** One that can have controllers. */
     server: !classic && /^Microsoft\.NET\.Sdk\.Web\b/.test(sdk ?? ''),
     namespace: value('RootNamespace'),

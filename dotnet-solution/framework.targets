@@ -1,0 +1,7 @@
+<!-- Tells the MSBuild of the SDK where the assemblies of .NET Framework are, for projects in the old
+     format. Projects of the SDK find them by themselves. -->
+<Project>
+  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' != 'true' and '$(TargetFrameworkVersion)' != '' and '$(Pr00fviewPackages)' != ''">
+    <TargetFrameworkRootPath>$(Pr00fviewPackages)/microsoft.netframework.referenceassemblies.$(TargetFrameworkVersion.Replace('v', 'net').Replace('.', ''))/$(Pr00fviewReferences)/build</TargetFrameworkRootPath>
+  </PropertyGroup>
+</Project>

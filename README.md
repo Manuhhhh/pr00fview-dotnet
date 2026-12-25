@@ -1,9 +1,10 @@
 # .NET for Pr00fview
 
 A solution panel for [Pr00fview](https://github.com/Manuhhhh/pr00fview), modelled on Solution Explorer,
-the Error List and the NuGet manager of Visual Studio. It works with modern .NET on every system and,
-on Windows with Visual Studio, with projects of .NET Framework in their old format. It also adds colors,
-icons and commands for F# and Visual Basic.
+the Error List and the NuGet manager of Visual Studio. It works with modern .NET on every system, and
+with projects of .NET Framework in their old format: completely on Windows with Visual Studio, and
+[in part on Linux and macOS](#net-framework-without-visual-studio). It also adds colors, icons and
+commands for F# and Visual Basic.
 
 For the C# editor itself (colors, language server, tests of each file) add
 [pr00fview-csharp](https://github.com/Manuhhhh/pr00fview-csharp). Both can be installed together.
@@ -28,7 +29,8 @@ each folder with `pr00fview --install <folder>`.
 | --- | --- |
 | [Node.js](https://nodejs.org) 20 or later, in `PATH` | The panel |
 | [.NET SDK](https://dotnet.microsoft.com/download) in `PATH`; tested with version 10 | Modern projects |
-| Windows with [Visual Studio](https://visualstudio.microsoft.com/downloads/) or its Build Tools, 2022 17.8 or later | Projects of .NET Framework |
+| Windows with [Visual Studio](https://visualstudio.microsoft.com/downloads/) or its Build Tools, 2022 17.8 or later | Projects of .NET Framework, on Windows |
+| [Mono](https://www.mono-project.com) in `PATH`; tested with versions 6.8 and 6.12 | Running and testing projects of .NET Framework on Linux and macOS. Building does not need it |
 
 Some Linux distributions package ASP.NET Core apart from the SDK; web projects need it.
 
@@ -37,7 +39,7 @@ Some Linux distributions package ASP.NET Core apart from the SDK; web projects n
 | Folder | Adds | Runs a program |
 | --- | --- | --- |
 | `dotnet` | Colors for F#, Visual Basic, project files, `.config` files and solutions; icons; the commands **Run**, **Watch**, **This script**, **Build** and **All tests** for F# and Visual Basic | Only the command you press, in a terminal |
-| `dotnet-solution` | The **.NET** panel | `dotnet` and, on Windows, the tools of Visual Studio, when you press a button |
+| `dotnet-solution` | The **.NET** panel | `dotnet` and, the tools of Visual Studio on Windows or `mono` elsewhere, when you press a button |
 
 These programs run with your permissions and are not in a sandbox. Building a project can run code of
 that project, so allow the panel only where you trust it.
@@ -56,13 +58,33 @@ see what it references. Over the code are these tabs:
 | Updates | Finds newer versions, known vulnerabilities and deprecated packages in the solution, and updates them one by one | No |
 | References | Adds or removes references to other projects of the solution | Only lists them |
 | Secrets | User secrets for development. It shows their names, never their values | No |
-| Publish | Publishes with a profile of the project or to a folder | Web projects |
+| Publish | Publishes with a profile of the project or to a folder | Web projects, on Windows |
 | New file | Creates a class, an interface or, in a web project, an API controller in C#, with the namespace of its folder. The **+** of a project in the tree opens it | No |
 | New project | Creates a project from a template of the SDK and adds it to the solution | No |
 
-A solution with any project of .NET Framework in its old format is built with the MSBuild of Visual
+On Windows, a solution with any project of .NET Framework in its old format is built with the MSBuild of Visual
 Studio, its packages in `packages.config` are restored, its tests run with `vstest.console` and its web
 projects start in IIS Express. A project for `net48` that starts with `<Project Sdk=…>` is a modern one.
+
+## .NET Framework without Visual Studio
+
+On Linux and macOS the panel builds those projects with the .NET SDK. It downloads with NuGet, from the
+sources that your `nuget.config` names:
+
+- the packages of `packages.config`, which it copies to `packages`, beside the solution;
+- the [reference assemblies](https://learn.microsoft.com/dotnet/framework/migration-guide/reference-assemblies)
+  that Microsoft publishes;
+- to run tests, the runner of Visual Studio (`Microsoft.TestPlatform`, about 160 MB once unpacked).
+
+| | Builds | Runs and tests |
+| --- | --- | --- |
+| Programs, libraries and tests in C# or Visual Basic | Yes | With Mono |
+| Web projects | Compiles them; does not publish | Needs Windows with IIS Express |
+| WPF, and projects that use `PackageReference` in the old format | No: the panel says so | No |
+
+Mono is not all of .NET Framework, so test on Windows what will run there. Windows Forms projects with
+images in their `.resx` files do not build with the SDK. Another folder for packages, set with
+`repositoryPath`, is not read. The macOS part has not been tried.
 
 ## Limits
 
@@ -79,7 +101,7 @@ projects start in IIS Express. A project for `net48` that starts with `<Project 
 
     npm test                               # no dependencies
     node check/modern.mjs <folder>         # every button, on a copy of a solution, with the real SDK
-    node check/classic.mjs                 # .NET Framework; Windows with Visual Studio
+    node check/classic.mjs                 # .NET Framework; Windows with Visual Studio, or the SDK and Mono
 
 `check/modern.mjs` expects the sample solution it was written for, which is not in this repository.
 Each folder is installed by itself, so none can use files of another.

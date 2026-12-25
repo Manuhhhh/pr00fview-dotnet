@@ -4,11 +4,13 @@
 import { posix, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { kinds, source, typeName, write } from './code.mjs'
-import { flows, visualStudio } from './flows.mjs'
+import { findMono } from './framework.mjs'
+import { flows, obstacle, visualStudio } from './flows.mjs'
 import { foundPackages, problems, secretNames, templates } from './output.mjs'
 import { kill, start } from './runner.mjs'
 import { find, project, solution } from './solution.mjs'
 
+const windows = process.platform === 'win32'
 const KEPT = 100_000
 const MOST_ITEMS = 2_000
 const MOST_ERRORS = 500
@@ -107,17 +109,23 @@ function side() {
   }
   const starts = state.projects.filter(({ runs }) => runs)
   const startup = byPath(state.startup)
+  // Said before it is pressed: nothing failed, a tool is missing.
+  const mono = windows || findMono()
+  const missing = (one, what) => (windows || !one ? '' : obstacle(one, mono, tr, what))
+  const tested = state.projects.filter(({ tests }) => tests)
+  const untested = tested.length && tested.every((one) => missing(one, 'test')) ? missing(tested[0], 'test') : ''
+  const unstarted = missing(startup)
   const row = (layout, blocks) => ({ kind: 'row', layout, blocks })
   // What runs takes the place of what would start: only one thing goes at a time.
   const first = busy()
     ? { kind: 'button', id: 'stop', label: tr('Detener', 'Stop'), icon: 'close', primary: true }
-    : button('run', tr('Ejecutar', 'Run'), { icon: 'play', primary: true })
+    : button('run', tr('Ejecutar', 'Run'), { icon: 'play', primary: !unstarted, ...(unstarted && { enabled: false }) })
   const blocks = [
     select('solution', '', state.all, state.open),
     row('fill', [
       ...(startup || busy() ? [first] : []),
-      button('build', tr('Compilar', 'Build'), { primary: !startup && !busy() }),
-      button('test', tr('Probar', 'Test')),
+      button('build', tr('Compilar', 'Build'), { primary: (!startup || Boolean(unstarted)) && !busy() }),
+      button('test', tr('Probar', 'Test'), untested ? { enabled: false } : {}),
     ]),
     row('quiet', [
       button('rebuild', tr('Recompilar', 'Rebuild')),
@@ -125,6 +133,7 @@ function side() {
       button('restore', tr('Restaurar', 'Restore')),
     ]),
   ]
+  if (unstarted || untested) blocks.push(text(unstarted || untested, 'muted'))
   if (state.job) {
     blocks.push(
       row('quiet', [
@@ -152,7 +161,7 @@ function side() {
   blocks.push(
     row('fields', settings),
     { kind: 'heading', text: `${isSolution() ? tr('Proyectos', 'Projects') : tr('Proyecto', 'Project')}${shared() ? ` · ${shared()}` : ''}` },
-    { kind: 'list', id: 'tree', items: tree() },
+    { kind: 'list', id: 'tree', items: tree(missing) },
   )
   render('side', { title, actions, blocks })
 }
@@ -175,7 +184,7 @@ function shared() {
 }
 
 /** The solution as a tree: its folders, their projects and, in each one, what it depends on. */
-function tree() {
+function tree(missing) {
   const items = []
   const shown = new Set()
   const within = (folder) => folder.split('/').map((_, i, all) => all.slice(0, i + 1).join('/'))
@@ -191,14 +200,14 @@ function tree() {
       items.push({ id: `f:${path}`, label: posix.basename(path), depth, open: !state.shut.has(path), icon: 'folder' })
     })
     if (parents.some((path) => state.shut.has(path))) continue
-    items.push(...branch(one, parents.length))
+    items.push(...branch(one, parents.length, missing))
   }
   return items.slice(0, MOST_ITEMS)
 }
 
 const folderOf = ({ path }) => state.folders.get(path) ?? ''
 
-function branch(one, depth) {
+function branch(one, depth, missing) {
   const open = state.spread.has(one.path)
   const act = (kind, label, icon) => ({ id: `${kind}:${one.path}`, label, icon, enabled: !busy() })
   const items = [
@@ -214,8 +223,8 @@ function branch(one, depth) {
       actions: [
         ...(kinds(one).length ? [{ id: `new:${one.path}`, label: tr('Archivo nuevo', 'New file'), icon: 'add' }] : []),
         act('build', tr('Compilar', 'Build'), 'check'),
-        ...(one.runs ? [act('run', tr('Ejecutar', 'Run'), 'play')] : []),
-        ...(one.tests ? [act('test', tr('Probar', 'Test'), 'play')] : []),
+        ...(one.runs && !missing(one) ? [act('run', tr('Ejecutar', 'Run'), 'play')] : []),
+        ...(one.tests && !missing(one, 'test') ? [act('test', tr('Probar', 'Test'), 'play')] : []),
       ],
     },
   ]
@@ -438,6 +447,9 @@ function secrets() {
 
 function publish() {
   return about((one) => {
+    if (one.classic && !windows) {
+      return [text(tr('Publicar proyectos de .NET Framework necesita Windows con Visual Studio.', 'Publishing projects of .NET Framework needs Windows with Visual Studio.'), 'muted')]
+    }
     if (one.classic && !one.web) {
       return [text(tr('De .NET Framework, desde acá se publican solo los proyectos web.', 'Of .NET Framework, only web projects are published from here.'), 'muted')]
     }
@@ -571,7 +583,7 @@ async function step(program, args, { quiet = false, input = '' } = {}) {
 
 let studio = null
 async function tools() {
-  if (process.platform !== 'win32') return { msbuild: '', vstest: '', iis: '' }
+  if (!windows) return { sdk: true, mono: findMono() }
   return (studio ??= await visualStudio(step))
 }
 let does = null
