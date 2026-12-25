@@ -95,6 +95,18 @@ async function packages({ panel, ok, selectProject, read }) {
 }
 
 async function creating({ panel, ok, choose, read }) {
+  panel.event('side', `new:${CORE}`, 'press')
+  await panel.until('the form of a file', () => panel.block('main', 'create-file'))
+  await settled()
+  panel.event('main', 'kind', 'choose', { value: 'interface' })
+  await panel.until('interface', () => panel.block('main', 'kind').value === 'interface')
+  await settled()
+  const named = panel.blocks('main').find(({ id }) => id?.startsWith('file-name-')).id
+  panel.event('main', 'create-file', 'press', { fields: { [named]: 'IChecked' } })
+  await panel.until('the file', () => panel.notices.some((said) => said.startsWith('Created ')))
+  ok('it creates an interface', read('src/Shop.Core/IChecked.cs').includes('public interface IChecked'))
+  ok('and its project still builds', (await panel.press('side', `build:${CORE}`)) === 'succeeded')
+
   panel.event('side', 'tab-new', 'press')
   await panel.until('the templates', () => panel.block('main', 'create')?.enabled)
   await settled()

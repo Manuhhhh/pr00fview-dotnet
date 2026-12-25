@@ -57,6 +57,7 @@ see what it references. Over the code are these tabs:
 | References | Adds or removes references to other projects of the solution | Only lists them |
 | Secrets | User secrets for development. It shows their names, never their values | No |
 | Publish | Publishes with a profile of the project or to a folder | Web projects |
+| New file | Creates a class, an interface or, in a web project, an API controller in C#, with the namespace of its folder. The **+** of a project in the tree opens it | No |
 | New project | Creates a project from a template of the SDK and adds it to the solution | No |
 
 A solution with any project of .NET Framework in its old format is built with the MSBuild of Visual
@@ -68,6 +69,7 @@ projects start in IIS Express. A project for `net48` that starts with `<Project 
 - Projects are read as text, without evaluating MSBuild: a value that depends on a property or a
   condition is shown as it is written.
 - An error is not a link: the panel says its file and line, but cannot open it.
+- A new file is not opened by itself, for the same reason: the panel says where it is.
 - What you run from the panel cannot read from the keyboard.
 - **Updates** checks packages one project at a time in a solution with projects of .NET Framework, and
   leaves those projects out.

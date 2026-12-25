@@ -206,6 +206,10 @@ export function project(root, path) {
     framework: classic ? `.NET Framework ${written.replace(/^v/, '')}`.trim() : written.replace(/;/g, ', '),
     many: !classic && !value('TargetFramework') && value('TargetFrameworks').includes(';'),
     web,
+    /** One that can have controllers. */
+    server: !classic && /^Microsoft\.NET\.Sdk\.Web\b/.test(sdk ?? ''),
+    namespace: value('RootNamespace'),
+    languageVersion: value('LangVersion'),
     tests,
     runs: web || (program && !(classic && tests)),
     port: /^\d+$/.exec(value('DevelopmentServerPort'))?.[0] || /:(\d+)/.exec(value('IISUrl'))?.[1] || '',

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { Panel } from '../check/driver.mjs'
 import { folder } from './folder.mjs'
@@ -18,7 +19,7 @@ async function opened(t, files, language) {
     panel.child.kill()
     await panel.ended
   })
-  const panel = new Panel(folder(t, files), language)
+  const panel = new Panel(typeof files === 'string' ? files : folder(t, files), language)
   await panel.until('the side', () => panel.views.side, 10_000)
   return panel
 }
@@ -55,6 +56,70 @@ test('refuses what could be read as an option or leaves the folder', async (t) =
   await say('publish', { folder: '--os' })
   await say('publish', { own: true, runtime: '' })
   assert.ok(!panel.words('side').includes('succeeded') && !panel.block('side', 'tab-output'))
+})
+
+const SDK = (sdk, framework, more = '') =>
+  `<Project Sdk="${sdk}"><PropertyGroup><TargetFramework>${framework}</TargetFramework>${more}</PropertyGroup></Project>`
+
+/** Opens the form of a project and gives what creates a file with it and what it says. */
+async function form(t, files, path) {
+  const root = folder(t, files)
+  const panel = await opened(t, root)
+  await pressed(panel, 'side', `new:${path}`, 'press')
+  await panel.until('the form', () => panel.views.main)
+  const create = async (kind, name, place = '') => {
+    if (panel.block('main', 'kind').value !== kind) {
+      await pressed(panel, 'main', 'kind', 'choose', { value: kind })
+      await panel.until(kind, () => panel.block('main', 'kind').value === kind)
+    }
+    const [named, placed] = panel.blocks('main').filter((one) => one.kind === 'input').map(({ id }) => id)
+    const before = panel.notices.length
+    panel.event('main', 'create-file', 'press', { fields: { [named]: name, [placed]: place } })
+    await panel.until('a notice', () => panel.notices.length > before, 10_000)
+    return panel.notices.at(-1)
+  }
+  return { panel, create, read: (file) => readFileSync(join(root, file), 'utf8'), has: (file) => existsSync(join(root, file)) }
+}
+
+test('creates a class, an interface and a controller in the namespace of their folder', async (t) => {
+  const web = SDK('Microsoft.NET.Sdk.Web', 'net10.0', '<RootNamespace>Shop.Api</RootNamespace>')
+  const { panel, create, read } = await form(t, { 'src/Web.csproj': web }, 'src/Web.csproj')
+  assert.deepEqual(panel.block('main', 'kind').options.map(({ value }) => value), ['class', 'interface', 'controller'])
+  assert.match(await create('class', 'Order', 'Models/2024 old'), /src\/Models\/2024 old\/Order\.cs/)
+  assert.equal(read('src/Models/2024 old/Order.cs'), 'namespace Shop.Api.Models._2024_old;\n\npublic class Order\n{\n}\n')
+  await create('interface', 'IOrders')
+  assert.equal(read('src/IOrders.cs'), 'namespace Shop.Api;\n\npublic interface IOrders\n{\n}\n')
+  await create('controller', 'Orders')
+  assert.equal(
+    read('src/Controllers/OrdersController.cs'),
+    'using Microsoft.AspNetCore.Mvc;\n\nnamespace Shop.Api.Controllers;\n\n[ApiController]\n[Route("api/[controller]")]\npublic class OrdersController : ControllerBase\n{\n}\n',
+  )
+})
+
+test('an older C# gets a namespace with braces, and a library no controllers', async (t) => {
+  const { panel, create, read } = await form(t, { 'My-Lib.csproj': SDK('Microsoft.NET.Sdk', 'netstandard2.0') }, 'My-Lib.csproj')
+  assert.deepEqual(panel.block('main', 'kind').options.map(({ value }) => value), ['class', 'interface'])
+  await create('class', 'Order')
+  assert.equal(read('Order.cs'), 'namespace My_Lib\n{\n    public class Order\n    {\n    }\n}\n')
+})
+
+test('a new file never replaces another, leaves its project or has a wrong name', async (t) => {
+  const { create, read, has } = await form(t, { 'src/A.csproj': SDK('Microsoft.NET.Sdk', 'net10.0'), 'src/Order.cs': 'mine' }, 'src/A.csproj')
+  assert.match(await create('class', 'Order'), /already exists/)
+  assert.equal(read('src/Order.cs'), 'mine')
+  assert.match(await create('class', 'Out', '../..'), /inside the project/)
+  assert.match(await create('class', 'Out', '..'), /inside the project/)
+  assert.ok(!has('Out.cs'))
+  for (const name of ['', '../Out', '2nd', 'class', 'A.B']) assert.match(await create('class', name), /Write a name/)
+})
+
+test('only modern C# projects offer new files', async (t) => {
+  const panel = await opened(t, FILES)
+  const offers = panel.block('side', 'tree').items.filter(({ actions = [] }) => actions.some(({ id }) => id.startsWith('new:')))
+  assert.deepEqual(offers.map(({ label }) => label), ['App'])
+  await pressed(panel, 'side', 'tree', 'item', { item: 'p:src/Lib.fsproj' })
+  await panel.show('file')
+  assert.ok(!panel.block('main', 'kind'))
 })
 
 test('classic projects say they need Visual Studio, and only show their packages', { skip: process.platform === 'win32' }, async (t) => {

@@ -3,6 +3,7 @@
 // output, the errors and what concerns the selected project. Each message is one line of JSON.
 import { posix, sep } from 'node:path'
 import { createInterface } from 'node:readline'
+import { kinds, source, typeName, write } from './code.mjs'
 import { flows, visualStudio } from './flows.mjs'
 import { foundPackages, problems, secretNames, templates } from './output.mjs'
 import { kill, start } from './runner.mjs'
@@ -43,6 +44,7 @@ const state = {
   templates: null,
   template: '',
   language: '',
+  kind: 'class',
   single: false,
   own: false,
   /** Changes when the fields of a form have to start empty. */
@@ -191,6 +193,7 @@ function branch(one, depth) {
       dim: one.missing,
       icon: one.tests ? 'check' : one.web ? 'server' : one.runs ? 'console' : 'file',
       actions: [
+        ...(kinds(one).length ? [{ id: `new:${one.path}`, label: tr('Archivo nuevo', 'New file'), icon: 'add' }] : []),
         act('build', tr('Compilar', 'Build'), 'check'),
         ...(one.runs ? [act('run', tr('Ejecutar', 'Run'), 'play')] : []),
         ...(one.tests ? [act('test', tr('Probar', 'Test'), 'play')] : []),
@@ -216,19 +219,20 @@ const TABS = {
   references: () => tr('Referencias', 'References'),
   secrets: () => tr('Secretos', 'Secrets'),
   publish: () => tr('Publicar', 'Publish'),
+  file: () => tr('Archivo nuevo', 'New file'),
   new: () => tr('Proyecto nuevo', 'New project'),
 }
 
 function main(same = false) {
   if (!state.tab) return
-  const views = { output, errors, packages, health, references, secrets, publish, new: create }
+  const views = { output, errors, packages, health, references, secrets, publish, file: newFile, new: create }
   const tabs = Object.entries(TABS).map(([id, label]) => ({
     kind: 'button',
     id: `tab-${id}`,
     label: label(),
     on: id === state.tab,
   }))
-  const about = ['packages', 'references', 'secrets', 'publish'].includes(state.tab)
+  const about = ['packages', 'references', 'secrets', 'publish', 'file'].includes(state.tab)
   const name = about && selected() ? `${selected().name}: ` : ''
   render('main', { title: `${name}${TABS[state.tab]()}`, blocks: [{ kind: 'row', blocks: tabs }, ...views[state.tab]()] }, same)
 }
@@ -443,6 +447,41 @@ function publish() {
       text(tr(`Usa la configuración elegida al costado: ${state.configuration}.`, `It uses the configuration chosen at the side: ${state.configuration}.`), 'muted'),
     )
     return blocks
+  })
+}
+
+const KINDS = {
+  class: () => tr('Clase', 'Class'),
+  interface: () => tr('Interfaz', 'Interface'),
+  controller: () => tr('Controlador', 'Controller'),
+}
+const kindFor = (one) => (kinds(one).includes(state.kind) ? state.kind : 'class')
+/** Where a file goes when no folder is written, from its project. */
+const usual = (kind) => (kind === 'controller' ? 'Controllers' : '')
+
+function newFile() {
+  return about((one) => {
+    const able = kinds(one)
+    if (!able.length) {
+      return [text(tr('Desde acá se crean archivos solo en proyectos modernos de C#.', 'Files are created from here only in modern C# projects.'), 'muted')]
+    }
+    const kind = kindFor(one)
+    return [
+      select('kind', tr('Qué crear', 'What to create'), able.map((value) => ({ value, label: KINDS[value]() })), kind),
+      {
+        kind: 'input',
+        id: `file-name-${state.form}`,
+        label: tr('Nombre', 'Name'),
+        placeholder: { class: 'Order', interface: 'IOrders', controller: 'Orders' }[kind],
+      },
+      {
+        kind: 'input',
+        id: `file-place-${state.form}`,
+        label: tr('Carpeta dentro del proyecto', 'Folder inside the project'),
+        placeholder: usual(kind) || tr('La del proyecto', 'That of the project'),
+      },
+      { kind: 'row', blocks: [button('create-file', tr('Crear', 'Create'), { primary: true })] },
+    ]
   })
 }
 
@@ -672,13 +711,39 @@ function folder(words) {
   return clean.startsWith('-') || /["\0\r\n]/.test(clean) ? null : clean
 }
 
+/** The same inside another folder, or `null` when it leaves it. */
+function within(words, usual) {
+  const place = folder(words)
+  const inside = posix.normalize(place || usual)
+  return place === null || /^\.\.(?:\/|$)/.test(inside) || posix.isAbsolute(inside) || /^[A-Za-z]:/.test(inside) ? null : inside
+}
+
+function makeFile(fields) {
+  const one = selected()
+  if (!one || !kinds(one).length) return
+  const name = (fields[`file-name-${state.form}`] ?? '').trim()
+  if (!typeName(name)) return notice(tr('Escribí un nombre: letras, números y guiones bajos.', 'Write a name: letters, digits and underscores.'))
+  const kind = kindFor(one)
+  const place = within(fields[`file-place-${state.form}`] ?? '', usual(kind))
+  if (place === null) return notice(tr('La carpeta tiene que estar dentro del proyecto.', 'The folder has to be inside the project.'))
+  const file = source(one, kind, name, place)
+  try {
+    write(state.workspace, file)
+  } catch (error) {
+    if (error.code === 'EEXIST') return notice(tr(`${file.path} ya existe.`, `${file.path} already exists.`))
+    return notice(tr(`No se pudo crear ${file.path}: ${error.message}`, `${file.path} could not be created: ${error.message}`))
+  }
+  state.form += 1
+  draw()
+  notice(tr(`Se creó ${file.path}.`, `Created ${file.path}.`))
+}
+
 function makeProject(fields) {
   const name = (fields[`name-${state.form}`] ?? '').trim()
   if (!/^[A-Za-z_][\w.-]*$/.test(name)) return notice(tr('Escribí un nombre: letras, números, puntos y guiones.', 'Write a name: letters, digits, dots and dashes.'))
   const base = state.projects.some(({ path }) => path.startsWith('src/')) ? 'src/' : ''
-  const place = folder(fields[`place-${state.form}`] ?? '')
-  const inside = posix.normalize(place || `${base}${name}`)
-  if (place === null || inside.startsWith('..') || posix.isAbsolute(inside) || /^[A-Za-z]:/.test(inside)) {
+  const inside = within(fields[`place-${state.form}`] ?? '', `${base}${name}`)
+  if (inside === null) {
     return notice(tr('La carpeta tiene que estar dentro del proyecto abierto.', 'The folder has to be inside the open project.'))
   }
   const join = fields.join !== false
@@ -734,6 +799,12 @@ function press(id, fields) {
     return tab in TABS ? go(tab) : undefined
   }
   if (id === 'start-new') return go('new')
+  const home = after(id, 'new')
+  if (home !== null) {
+    if (!byPath(home)) return
+    pick(home)
+    return go('file')
+  }
   if (id === 'stop') {
     if (!busy()) return
     state.job.stopped = true
@@ -750,6 +821,7 @@ function press(id, fields) {
   }
   if (id === 'templates') return listTemplates()
   if (id === 'create') return makeProject(fields)
+  if (id === 'create-file') return makeFile(fields)
   if (id === 'check') {
     return run(tr('Revisar los paquetes', 'Check the packages'), () => does.health(target()), {
       show: false,
@@ -803,6 +875,7 @@ function choose(id, value) {
     state.startup = value
     state.profile = byPath(value).profiles[0] ?? ''
   } else if (id === 'profile') state.profile = value
+  else if (id === 'kind' && value in KINDS) state.kind = value
   else if (id === 'template') {
     pickTemplate(value)
   } else if (id === 'language') state.language = value
@@ -851,6 +924,7 @@ function on({ place, id = '', action, value, item: chosen, fields = {} }) {
     if (busy()) return
     if (id === 'search') return searchPackages(fields.search ?? '')
     if (id.startsWith('secret-')) return keepSecret(fields)
+    if (id.startsWith('file-')) return makeFile(fields)
     if (id.startsWith('name-') || id.startsWith('place-')) return makeProject(fields)
   }
 }
