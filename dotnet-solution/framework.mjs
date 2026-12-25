@@ -25,7 +25,7 @@ export function findMono(env = process.env) {
   return ''
 }
 
-/** The classic projects among `paths` and those they reference. */
+/** The projects among `paths` and those they reference. */
 function reached(root, paths) {
   const seen = new Map()
   const left = [...paths]
@@ -36,16 +36,14 @@ function reached(root, paths) {
     seen.set(path, one)
     left.push(...one.references)
   }
-  return [...seen.values()].filter(({ classic }) => classic)
+  return [...seen.values()]
 }
 
-/** Has NuGet download exact packages, with the sources that apply in `from`, and gives the folder
+/** Has NuGet download exact packages, with the sources that apply in `from`, and gives the folders
  * where it keeps them. */
 async function download(step, packages, from) {
   const versions = new Map()
   for (const { id, version } of packages) {
-    // Anything else could be read as something of MSBuild.
-    if (!/^[\w.-]+$/.test(id) || !/^\d[\w.+-]*$/.test(version)) continue
     const known = versions.get(id.toLowerCase()) ?? { id, all: new Set() }
     known.all.add(`[${version}]`)
     versions.set(id.toLowerCase(), known)
@@ -58,21 +56,28 @@ async function download(step, packages, from) {
       file,
       `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>netstandard2.0</TargetFramework></PropertyGroup><ItemGroup>${asked.join('')}</ItemGroup></Project>\n`,
     )
+    // Empty, so that none is looked for in the folders above, which others may write in.
+    for (const name of ['Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props']) {
+      writeFileSync(join(place, name), '<Project />\n')
+    }
     await step('dotnet', ['restore', file, `-p:RestoreRootConfigDirectory=${from}`, '-nologo', '-v:minimal'])
     const { packageFolders } = JSON.parse(readFileSync(join(place, 'obj', 'project.assets.json'), 'utf8'))
-    return Object.keys(packageFolders)[0]
+    return Object.keys(packageFolders)
   } finally {
     rmSync(place, { recursive: true, force: true })
   }
 }
 
-/** The folder of a package where NuGet keeps it: `1.2.0.0` is in `1.2.0`. */
-function kept(cache, { id, version }) {
+/** The folder of a package where NuGet keeps it, `1.2.0.0` in `1.2.0`. */
+function kept(caches, { id, version }, say) {
   const [numbers, ...label] = version.split('+')[0].split('-')
   const parts = numbers.split('.').map((one) => String(Number(one)))
   while (parts.length < 3) parts.push('0')
   if (parts.length === 4 && parts[3] === '0') parts.pop()
-  return join(cache, id.toLowerCase(), [parts.join('.'), ...label].join('-').toLowerCase())
+  const inside = join(id.toLowerCase(), [parts.join('.'), ...label].join('-').toLowerCase())
+  const found = caches.map((cache) => join(cache, inside)).find(existsSync)
+  if (!found) throw new Error(say(`NuGet no dejó el paquete ${id} ${version}.`, `NuGet did not leave the package ${id} ${version}.`))
+  return found
 }
 
 /** What makes the MSBuild of the SDK read these projects, also when it builds nothing. */
@@ -83,10 +88,13 @@ export const SDK_ARGS = [
 ]
 
 /** What building these projects needs, already downloaded: packages of `packages.config` go to
- * `packages`, beside the solution, where the projects look for them. Gives the arguments of MSBuild.
+ * `packages`, beside the solution, where the projects look for them. Gives the arguments of MSBuild
+ * and whether it has something left to restore.
  * Throws when a project is of a kind that would be built wrong. */
 export async function prepare({ root, step, say, solution, paths }) {
-  const projects = reached(root, paths)
+  const all = reached(root, paths)
+  const projects = all.filter(({ classic }) => classic)
+  const modern = projects.length < all.length
   for (const { name, wpf, path, packages } of projects) {
     if (wpf) throw new Error(say(`${name} es de WPF: solo se compila en Windows con Visual Studio.`, `${name} is a WPF project: it only builds on Windows with Visual Studio.`))
     if (packages.length > oldPackages(root, path).length) {
@@ -100,14 +108,19 @@ export async function prepare({ root, step, say, solution, paths }) {
   }
   const beside = resolve(root, posix.dirname(solution))
   const listed = projects.flatMap(({ path }) => oldPackages(root, path))
+  for (const { id, version } of listed) {
+    // It becomes part of a path and of a project: nothing else may be read there.
+    if (/^\w[\w.-]*$/.test(id) && /^\d[\w.+-]*$/.test(version)) continue
+    throw new Error(say(`packages.config nombra un paquete que no se entiende: ${id} ${version}`, `packages.config names a package that cannot be read: ${id} ${version}`))
+  }
   const frameworks = new Set(projects.map(({ framework }) => framework.replace('.NET Framework ', '')).filter((one) => VERSIONS.includes(one)))
   const references = [...frameworks].map((one) => ({ id: `Microsoft.NETFramework.ReferenceAssemblies.net${one.replace(/\./g, '')}`, version: REFERENCES }))
-  if (!listed.length && !references.length) return []
-  const cache = await download(step, [...listed, ...references], beside)
+  if (!listed.length && !references.length) return { args: [], modern }
+  const caches = await download(step, [...listed, ...references], beside)
   for (const one of listed) {
-    const from = kept(cache, one)
     const to = join(beside, 'packages', `${one.id}.${one.version}`)
-    if (existsSync(to) || !existsSync(from)) continue
+    if (existsSync(to)) continue
+    const from = kept(caches, one, say)
     // Under another name until it is whole: a folder that is there is taken as complete.
     const part = `${to}.part-${process.pid}`
     mkdirSync(join(beside, 'packages'), { recursive: true })
@@ -118,14 +131,13 @@ export async function prepare({ root, step, say, solution, paths }) {
       rmSync(part, { recursive: true, force: true })
     }
   }
-  return [
-    `-p:Pr00fviewPackages=${cache.replace(/[\\/]$/, '')}`,
-    `-p:Pr00fviewReferences=${REFERENCES}`,
-  ]
+  const holds = (cache) => existsSync(join(cache, references[0]?.id.toLowerCase() ?? ''))
+  const cache = (caches.find(holds) ?? caches[0]).replace(/[\\/]$/, '')
+  return { args: [`-p:Pr00fviewPackages=${cache}`, `-p:Pr00fviewReferences=${REFERENCES}`], modern }
 }
 
 /** The program that runs tests of .NET Framework, which Mono can start. */
-export async function testRunner(step, from) {
-  const cache = await download(step, [RUNNER], from)
-  return join(kept(cache, RUNNER), 'tools', 'net462', 'Common7', 'IDE', 'Extensions', 'TestPlatform', 'vstest.console.exe')
+export async function testRunner(step, from, say) {
+  const caches = await download(step, [RUNNER], from)
+  return join(kept(caches, RUNNER, say), 'tools', 'net462', 'Common7', 'IDE', 'Extensions', 'TestPlatform', 'vstest.console.exe')
 }

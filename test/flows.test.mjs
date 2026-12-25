@@ -81,9 +81,13 @@ function sdk(t, files, { mono = '/bin/mono', fail = () => false } = {}) {
     if (fail(args)) throw new Error('failed')
     if (args[0] === 'restore' && args[1].endsWith('packages.csproj')) {
       asked.push(readFileSync(args[1], 'utf8'))
+      // Nothing of the folders above can change what is downloaded.
+      for (const name of ['Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props']) {
+        assert.ok(existsSync(join(dirname(args[1]), name)), name)
+      }
       const place = join(dirname(args[1]), 'obj')
       mkdirSync(place)
-      writeFileSync(join(place, 'project.assets.json'), JSON.stringify({ packageFolders: { [`${join(root, 'cache')}/`]: {} } }))
+      writeFileSync(join(place, 'project.assets.json'), JSON.stringify({ packageFolders: { [`${join(root, 'cache')}/`]: {}, [join(root, 'fallback')]: {} } }))
     }
     return args.includes('-getProperty:TargetPath') ? '/work/O.exe\n' : ''
   }
@@ -94,7 +98,8 @@ const OLD = {
   'sln/O/O.csproj': CLASSIC('', '<ProjectReference Include="..\\L\\L.csproj" />'),
   'sln/O/packages.config': PACKAGES(['One.Pkg', '1.2.0.0']),
   'sln/L/L.csproj': CLASSIC(),
-  'sln/L/packages.config': PACKAGES(['One.Pkg', '2.0.0'], ['Bad" /><Evil', '1.0.0']),
+  'sln/L/packages.config': PACKAGES(['One.Pkg', '2.0.0']),
+  'cache/microsoft.testplatform/17.14.1/a': '',
   'cache/one.pkg/1.2.0/lib/One.dll': 'one',
   'cache/one.pkg/2.0.0/lib/One.dll': 'two',
 }
@@ -108,7 +113,6 @@ test('without Visual Studio the SDK builds a classic project with the packages o
   assert.equal(readFileSync(join(root, 'sln/packages/One.Pkg.2.0.0/lib/One.dll'), 'utf8'), 'two')
   assert.match(asked[0], /Include="One\.Pkg" Version="(\[2\.0\.0\];\[1\.2\.0\.0\]|\[1\.2\.0\.0\];\[2\.0\.0\])"/)
   assert.match(asked[0], /ReferenceAssemblies\.net472"/)
-  assert.ok(!asked[0].includes('Evil'))
   const [restore, build, ...rest] = lines()
   assert.ok(restore.includes(`-p:RestoreRootConfigDirectory=${join(root, 'sln')}`))
   assert.ok(!existsSync(restore.split(' ')[2]), 'the project of the download is left')
@@ -130,6 +134,29 @@ test('packages that are there are left as they are', async (t) => {
   const { does, root } = sdk(t, { ...OLD, 'sln/packages/One.Pkg.2.0.0/lib/One.dll': 'mine' })
   await does.restore(alone)
   assert.equal(readFileSync(join(root, 'sln/packages/One.Pkg.2.0.0/lib/One.dll'), 'utf8'), 'mine')
+})
+
+test('a package is also taken from the other folders of NuGet, and one that is not there is named', async (t) => {
+  const more = { ...OLD, 'sln/L/packages.config': PACKAGES(['Else', '1.0.0']) }
+  const { does, root } = sdk(t, { ...more, 'fallback/else/1.0.0/lib/E.dll': 'else' })
+  await does.restore(alone)
+  assert.equal(readFileSync(join(root, 'sln/packages/Else.1.0.0/lib/E.dll'), 'utf8'), 'else')
+  await assert.rejects(sdk(t, more).does.restore(alone), /Else 1\.0\.0/)
+})
+
+test('a package whose name or version leads elsewhere is never copied', async (t) => {
+  for (const bad of [['../../secret', '1.0.0'], ['..', '1.0.0'], ['One', '1.0/../../x'], ['One', '']]) {
+    const { does, lines, root } = sdk(t, { ...OLD, 'sln/O/packages.config': PACKAGES(bad), 'secret/1.0.0/a': 'x' })
+    await assert.rejects(does.restore(alone), /packages\.config/)
+    assert.deepEqual(lines(), [])
+    assert.ok(!existsSync(join(root, 'sln/packages')))
+  }
+})
+
+test('a modern project that a classic one uses is restored before it runs', async (t) => {
+  const { does, lines } = sdk(t, { ...OLD, 'sln/L/L.csproj': '<Project Sdk="Microsoft.NET.Sdk" />' })
+  await does.run(alone, project, 'Debug')
+  assert.deepEqual(lines().flatMap((line) => / -t:(\w+)/.exec(line)?.[1] ?? []), ['Restore', 'Build'])
 })
 
 test('Mono starts a classic program and runs its tests', async (t) => {

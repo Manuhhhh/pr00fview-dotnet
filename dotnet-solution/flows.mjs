@@ -78,10 +78,10 @@ export function flows({ root, step, tools, say }) {
       return []
     }
     const paths = target.path === target.solution ? target.projects.map(({ path }) => path) : [target.path]
-    const more = await prepare({ root, step, say, solution: target.solution, paths })
+    const { args, modern } = await prepare({ root, step, say, solution: target.solution, paths })
     // Only the modern ones have something left to restore.
-    if (target.projects.some(({ classic }) => !classic)) await msbuild(target, 'Restore')
-    return more
+    if (modern) await msbuild(target, 'Restore')
+    return args
   }
   const chosen = (configuration) => ['-c', configuration]
 
@@ -108,7 +108,7 @@ export function flows({ root, step, tools, say }) {
     if (!sdk) return [await need('vstest'), args]
     const missing = obstacle(project, mono, say, 'test')
     if (missing) throw new Error(missing)
-    return [mono, [await testRunner(step, beside(target)), ...args]]
+    return [mono, [await testRunner(step, beside(target), say), ...args]]
   }
 
   return {
